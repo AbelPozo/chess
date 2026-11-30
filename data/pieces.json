@@ -2,37 +2,37 @@
     {
         "type": "king",
         "value": 1000,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-king.png",
+        "blackImage": "black-king.png"
     },
     {
         "type": "queen",
         "value": 9,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-queen.png",
+        "blackImage": "black-queen.png"
     },
     {
         "type": "rook",
         "value": 5,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-rook.png",
+        "blackImage": "black-rook.png"
     },
     {
         "type": "bishop",
         "value": 3,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-bishop.png",
+        "blackImage": "black-bishop.png"
     },
     {
         "type": "knight",
         "value": 3,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-knight.png",
+        "blackImage": "black-knight.png"
     },
     {
         "type": "pawn",
         "value": 1,
-        "whiteImage": "",
-        "blackImage": ""
+        "whiteImage": "white-pawn.png",
+        "blackImage": "black-pawn.png"
     }
 ]
