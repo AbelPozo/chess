@@ -2,9 +2,30 @@
 <html>
     <head>
         <meta charset="UTF-8">
-        <link rel="stylesheet" href="style.css">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Chess Duel</title>
+        <link rel="stylesheet" href="styles/style.css">
     </head>
     <body>
-        
+        <header>
+            <h1>Chess Duel</h1>
+            <p>Demuestra tu estrategia y derrota a tu rival</p>
+        </header>
+
+        <main>
+            <section id="menu">
+                <h2>Menú principal</h2>
+                <button id="startButton">Nueva partida</button>
+            </section>
+
+            <section id="game" style="display: none;">
+                <h2>Partida</h2>
+                <div id="board"></div>
+                <p id="message">Tu turno</p>
+                <button id="restartButton">Reiniciar partida</button>
+                <button id="menuButton">Volver al menú</button>
+            </section>
+        </main>
+        <script type="module" src="scripts/app.js"></script>
     </body>
 </html>

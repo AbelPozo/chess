@@ -1,0 +1,38 @@
+[
+    {
+        "type": "king",
+        "value": 1000,
+        "whiteImage": "",
+        "blackImage": ""
+    },
+    {
+        "type": "queen",
+        "value": 9,
+        "whiteImage": "",
+        "blackImage": ""
+    },
+    {
+        "type": "rook",
+        "value": 5,
+        "whiteImage": "",
+        "blackImage": ""
+    },
+    {
+        "type": "bishop",
+        "value": 3,
+        "whiteImage": "",
+        "blackImage": ""
+    },
+    {
+        "type": "knight",
+        "value": 3,
+        "whiteImage": "",
+        "blackImage": ""
+    },
+    {
+        "type": "pawn",
+        "value": 1,
+        "whiteImage": "",
+        "blackImage": ""
+    }
+]
