@@ -155,3 +155,31 @@ button:hover {
 .square.black .coordinate-letter {
     color: #f0d9b5;
 }
+
+.last-move {
+    background-color: #baca44 !important;
+}
+
+#move-history {
+    margin: 15px auto;
+    padding: 10px;
+    background-color: #292929;
+    color: white;
+    border-radius: 8px;
+    width: 480px;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+#move-history h3 {
+    margin-top: 0;
+}
+
+#moves-list {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 8px;
+    margin: 0;
+}

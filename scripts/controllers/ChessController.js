@@ -8,6 +8,10 @@ export class ChessController {
         this.pieceData = [];
         this.selectedSquare = null;
         this.possibleMoves = [];
+        this.enPassantTarget = null;
+        this.lastMoveStart = null;
+        this.lastMoveEnd = null;
+        this.moveHistory = [];
 
         this.kingMoved = {
             white: false,
@@ -39,6 +43,12 @@ export class ChessController {
 
         this.selectedSquare = null;
         this.possibleMoves = [];
+        this.enPassantTarget = null;
+        this.lastMoveStart = null;
+        this.lastMoveEnd = null;
+        this.moveHistory = [];
+        
+        this.UpdateMoveHistory();
 
         this.kingMoved = {
             white: false,
@@ -59,7 +69,7 @@ export class ChessController {
         const boardElement = document.getElementById("board");
         this.chessBoard.RenderBoard(boardElement, (row, column) => {
             this.HandleSquareClick(row, column);
-        }, this.selectedSquare, this.possibleMoves);
+        }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
     }
 
     HandleSquareClick(row, column) {
@@ -123,7 +133,7 @@ export class ChessController {
 
             this.chessBoard.RenderBoard(boardElement, (row, column) => {
                 this.HandleSquareClick(row, column);
-            }, this.selectedSquare, this.possibleMoves);
+            }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
         } else {
             
             let startRow = this.selectedSquare.row;
@@ -176,7 +186,7 @@ export class ChessController {
 
                 this.chessBoard.RenderBoard(boardElement, (row, column) => {
                     this.HandleSquareClick(row, column);
-                }, this.selectedSquare, this.possibleMoves);
+                }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
 
                 return;
             }
@@ -327,14 +337,76 @@ export class ChessController {
                 let boardElement = document.getElementById("board");
                 this.chessBoard.RenderBoard(boardElement, (row, column) => {
                     this.HandleSquareClick(row, column);
-                }, this.selectedSquare, this.possibleMoves);
+                }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
 
                 return;
             }
 
+            if (
+                selectedPiece.type === "pawn" &&
+                startColumn !== column &&
+                destinationPiece === null &&
+                this.enPassantTarget !== null &&
+                this.enPassantTarget.row === row &&
+                this.enPassantTarget.column === column
+            ) {
+                let direction = selectedPiece.color === "white" ? -1 : 1;
+
+                this.chessBoard.board[row - direction][column] = null;
+            }
+
+            this.lastMoveStart = {
+                row: startRow,
+                column: startColumn
+            };
+
+            this.lastMoveEnd = {
+                row: row,
+                column: column
+            };
+
+            let isEnPassant =
+                selectedPiece.type === "pawn" &&
+                startColumn !== column &&
+                destinationPiece === null &&
+                this.enPassantTarget !== null &&
+                this.enPassantTarget.row === row &&
+                this.enPassantTarget.column === column;
+            
+            let castling = "";
+
+            if (selectedPiece.type === "king" && Math.abs(column - startColumn) === 2) {
+                castling = column > startColumn ? "O-O" : "O-O-O";
+            }
+
+            this.moveHistory.push({
+                color: selectedPiece.color,
+                piece: selectedPiece.type,
+                startRow: startRow,
+                startColumn: startColumn,
+                endRow: row,
+                endColumn: column,
+                capture: destinationPiece !== null || isEnPassant,
+                castling: castling
+            });
+
+            this.UpdateMoveHistory();
+
             this.chessBoard.board[row][column] = selectedPiece;
 
             this.chessBoard.board[startRow][startColumn] = null;
+
+            if (
+                selectedPiece.type === "pawn" &&
+                Math.abs(row - startRow) === 2
+            ) {
+                this.enPassantTarget = {
+                    row: (startRow + row) / 2,
+                    column: column
+                };
+            } else {
+                this.enPassantTarget = null;
+            }
 
             if (
                 selectedPiece.type === "king" &&
@@ -376,22 +448,33 @@ export class ChessController {
                 this.currentTurn = "white";
             }
 
+            let lastMove = this.moveHistory[this.moveHistory.length - 1];
+
             if (this.IsCheckmate(this.currentTurn)) {
+                lastMove.checkmate = true;
+
                 message.textContent = "¡Jaque mate! Ganan las " + 
                     (this.currentTurn === "white" ? "negras" : "blancas");
+
             } else if (this.IsKingInCheck(this.currentTurn)) {
+                lastMove.check = true;
+
                 message.textContent = "¡Jaque!";
+
             } else if (this.currentTurn === "white") {
                 message.textContent = "Turno de las blancas";
+
             } else {
                 message.textContent = "Turno de las negras";
             }
+
+            this.UpdateMoveHistory();
 
             let boardElement = document.getElementById("board");
 
             this.chessBoard.RenderBoard(boardElement, (row, column) => {
                 this.HandleSquareClick(row, column);
-            }, this.selectedSquare, this.possibleMoves);
+            }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
         }
     }
 
@@ -430,6 +513,16 @@ export class ChessController {
             if (destinationPiece !== null && destinationPiece.color !== piece.color) {
                 return true;
             }
+        }
+
+        if (
+            columnDifference === 1 &&
+            rowDifference === direction &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === endRow &&
+            this.enPassantTarget.column === endColumn
+        ) {
+            return true;
         }
 
         return false;
@@ -621,6 +714,19 @@ export class ChessController {
                         column: diagonalColumn
                     });
                 }
+            }
+        }
+
+        if (this.enPassantTarget !== null) {
+
+            if (
+                this.enPassantTarget.row === row + direction &&
+                Math.abs(this.enPassantTarget.column - column) === 1
+            ) {
+                moves.push({
+                    row: this.enPassantTarget.row,
+                    column: this.enPassantTarget.column
+                });
             }
         }
 
@@ -1165,5 +1271,57 @@ export class ChessController {
             kingColumn, 
             attackingColor
         );
+    }
+
+    
+    UpdateMoveHistory() {
+
+        let movesList = document.getElementById("moves-list");
+
+        movesList.innerHTML = "";
+
+        for (let i = 0; i < this.moveHistory.length; i++) {
+
+            let move = this.moveHistory[i];
+
+            let symbol = "";
+
+            if (move.piece === "knight") symbol = move.color === "white" ? "♘" : "♞";
+            if (move.piece === "bishop") symbol = move.color === "white" ? "♗" : "♝";
+            if (move.piece === "rook") symbol = move.color === "white" ? "♖" : "♜";
+            if (move.piece === "queen") symbol = move.color === "white" ? "♕" : "♛";
+            if (move.piece === "king") symbol = move.color === "white" ? "♔" : "♚";
+
+            let endColumn = String.fromCharCode(97 + move.endColumn);
+            let endRow = 8 - move.endRow;
+
+            let captureSymbol = move.capture ? "x" : "";
+
+            let notation;
+
+            if (move.castling !== "") {
+                notation = move.castling;
+            } else {
+                notation = symbol + captureSymbol + endColumn + endRow;
+            }
+
+            if (move.checkmate) {
+                notation += "#";
+            } else if (move.check) {
+                notation += "+";
+            }
+
+            let listItem = document.createElement("span");
+
+            if (i % 2 === 0) {
+                listItem.textContent = (Math.floor(i / 2) + 1) + ". " + notation + " ";
+            } else {
+                listItem.textContent = notation + " ";
+            }
+
+            movesList.appendChild(listItem);
+
+            movesList.scrollLeft = movesList.scrollWidth;
+        }
     }
 }

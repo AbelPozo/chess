@@ -60,7 +60,7 @@ export class ChessBoard {
         this.board[7][7] = createPiece("rook", "white");
     }
 
-    RenderBoard(parent, onSquareClick, selectedSquare, possibleMoves) {
+    RenderBoard(parent, onSquareClick, selectedSquare, possibleMoves, lastMoveStart, lastMoveEnd) {
         parent.innerHTML = "";
 
         for (let row = 0; row < this.size; row++) {
@@ -69,6 +69,22 @@ export class ChessBoard {
                 let square = document.createElement("div");
 
                 square.classList.add("square");
+
+                if (
+                    lastMoveStart !== null &&
+                    lastMoveStart.row === row &&
+                    lastMoveStart.column === column
+                ) {
+                    square.classList.add("last-move");
+                }
+
+                if (
+                    lastMoveEnd !== null &&
+                    lastMoveEnd.row === row &&
+                    lastMoveEnd.column === column
+                ) {
+                    square.classList.add("last-move");
+                }
 
                 if (
                     possibleMoves !== null &&
