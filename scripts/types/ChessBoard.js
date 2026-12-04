@@ -87,7 +87,7 @@ export class ChessBoard {
                 }
                 
                 square.dataset.row = row;
-                square.dataset.column;
+                square.dataset.column = column;
 
                 square.addEventListener("click", function() {
                     onSquareClick(row, column);
