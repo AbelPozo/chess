@@ -1318,27 +1318,56 @@ export class ChessController {
         let whiteCaptures = document.getElementById("white-captured");
         let blackCaptures = document.getElementById("black-captured");
 
-        whiteCaptures.innerHTML = "<span>Capturadas por blancas:</span>";
-        blackCaptures.innerHTML = "<span>Capturadas por negras:</span>";
+        const values = {
+            pawn: 1,
+            knight: 3,
+            bishop: 3,
+            rook: 5,
+            queen: 9
+        };
 
-        for (let piece of this.capturedPieces.white) {
-            let image = document.createElement("img");
+        const order = {
+            pawn: 1,
+            knight: 2,
+            bishop: 3,
+            rook: 4,
+            queen: 5
+        };
 
-            image.src = "./resources/images/" + piece.image;
-            image.alt = piece.color + " " + piece.type;
-            image.classList.add("captured-piece");
+        let whiteScore = this.capturedPieces.white.reduce(
+            (total, piece) => total + (values[piece.type] || 0), 0
+        );
 
-            whiteCaptures.appendChild(image);
-        }
+        let blackScore = this.capturedPieces.black.reduce(
+            (total, piece) => total + (values[piece.type] || 0), 0
+        );
 
-        for (let piece of this.capturedPieces.black) {
-            let image = document.createElement("img");
+        let difference = whiteScore - blackScore;
 
-            image.src = "./resources/images/" + piece.image;
-            image.alt = piece.color + " " + piece.type;
-            image.classList.add("captured-piece");
+        whiteCaptures.innerHTML =
+            "Capturadas por blancas:" +
+            (difference > 0 ? " +" + difference : "");
 
-            blackCaptures.appendChild(image);
+        blackCaptures.innerHTML =
+            "Capturadas por negras:" +
+            (difference < 0 ? " +" + Math.abs(difference) : "");
+
+        for (let color of ["white", "black"]) {
+            let container = color === "white" ? whiteCaptures : blackCaptures;
+
+            let pieces = [...this.capturedPieces[color]];
+
+            pieces.sort((a, b) => order[a.type] - order[b.type]);
+
+            for (let piece of pieces) {
+                let image = document.createElement("img");
+
+                image.src = "./resources/images/" + piece.image;
+                image.alt = piece.color + " " + piece.type;
+                image.classList.add("captured-piece");
+
+                container.appendChild(image);
+            }
         }
     }
     
@@ -1389,7 +1418,7 @@ export class ChessController {
 
             movesList.appendChild(listItem);
 
-            movesList.scrollLeft = movesList.scrollWidth;
+            movesList.scrollTop = movesList.scrollHeight;
         }
     }
 }

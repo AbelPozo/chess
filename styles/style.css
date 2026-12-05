@@ -67,7 +67,7 @@ button:hover {
 #board-container {
     display: grid;
     grid-template-columns: 25px 488px;
-    grid-template-rows: 488px 25px;
+    grid-template-rows: 35px 488px 25px 35px;
     width: 513px;
     margin: 20px 0;
 }
@@ -81,6 +81,8 @@ button:hover {
 
 #rank-coordinates {
     display: grid;
+    grid-column: 1;
+    grid-row: 2;
     grid-template-rows: repeat(8, 1fr);
     align-items: center;
     justify-items: center;
@@ -88,16 +90,29 @@ button:hover {
 
 #file-coordinates {
     grid-column: 2;
+    grid-row: 3;
     display: grid;
     grid-template-columns: repeat(8, 1fr);
     align-items: center;
     justify-items: center;
 }
 
+#black-captured {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+#white-captured {
+    grid-column: 2;
+    grid-row: 4;
+}
+
 #board {
     display: grid;
     grid-template-columns: repeat(8, 60px);
     grid-template-rows: repeat(8, 60px);
+    grid-column: 2;
+    grid-row: 2;
     width: 480px;
     height: 480px;
     margin: 0;
@@ -195,7 +210,8 @@ button:hover {
     white-space: nowrap;
     padding: 8px;
     margin: 0;
-    max-height: 430px;
+    max-height: 390px;
+    box-sizing: border-box;
     align-content: start;
 }
 
