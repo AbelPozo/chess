@@ -34,6 +34,17 @@ section {
     border-radius: 10px;
 }
 
+#game {
+    max-width: 850px;
+}
+
+#game-layout {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 25px;
+}
+
 h2 {
     color: #e6b85c;
 }
@@ -58,7 +69,7 @@ button:hover {
     grid-template-columns: 25px 488px;
     grid-template-rows: 488px 25px;
     width: 513px;
-    margin: 20px auto;
+    margin: 20px 0;
 }
 
 #rank-coordinates,
@@ -161,13 +172,13 @@ button:hover {
 }
 
 #move-history {
-    margin: 15px auto;
+    margin: 20px 0;
     padding: 10px;
     background-color: #292929;
     color: white;
     border-radius: 8px;
-    width: 480px;
-    max-width: 100%;
+    width: 230px;
+    height: 513px;
     box-sizing: border-box;
 }
 
@@ -176,10 +187,30 @@ button:hover {
 }
 
 #moves-list {
-    display: flex;
-    gap: 10px;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    overflow-y: auto;
+    overflow-x: hidden;
     white-space: nowrap;
     padding: 8px;
     margin: 0;
+    max-height: 430px;
+    align-content: start;
+}
+
+.captured-pieces {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 35px;
+    margin: 5px 0;
+    color: white;
+    font-size: 12px;
+}
+
+.captured-piece {
+    width: 25px;
+    height: 25px;
+    object-fit: contain;
 }

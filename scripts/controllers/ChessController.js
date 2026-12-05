@@ -13,6 +13,13 @@ export class ChessController {
         this.lastMoveEnd = null;
         this.moveHistory = [];
 
+        this.capturedPieces = {
+            white: [],
+            black: []
+        };
+
+        this.UpdateCapturedPieces();
+
         this.kingMoved = {
             white: false,
             black: false
@@ -47,6 +54,11 @@ export class ChessController {
         this.lastMoveStart = null;
         this.lastMoveEnd = null;
         this.moveHistory = [];
+
+        this.capturedPieces = {
+            white: [],
+            black: []
+        };
         
         this.UpdateMoveHistory();
 
@@ -74,7 +86,10 @@ export class ChessController {
 
     HandleSquareClick(row, column) {
 
-        if (this.IsCheckmate(this.currentTurn)) {
+        if (
+            this.IsCheckmate(this.currentTurn) ||
+            this.IsStalemate(this.currentTurn)
+        ) {
             return;
         }
 
@@ -342,6 +357,8 @@ export class ChessController {
                 return;
             }
 
+            let capturedPiece = destinationPiece;
+
             if (
                 selectedPiece.type === "pawn" &&
                 startColumn !== column &&
@@ -352,8 +369,16 @@ export class ChessController {
             ) {
                 let direction = selectedPiece.color === "white" ? -1 : 1;
 
+                capturedPiece = this.chessBoard.board[row - direction][column];
+
                 this.chessBoard.board[row - direction][column] = null;
             }
+
+            if (capturedPiece !== null) {
+                this.capturedPieces[selectedPiece.color].push(capturedPiece);
+            }
+
+            this.UpdateCapturedPieces();
 
             this.lastMoveStart = {
                 row: startRow,
@@ -455,6 +480,10 @@ export class ChessController {
 
                 message.textContent = "¡Jaque mate! Ganan las " + 
                     (this.currentTurn === "white" ? "negras" : "blancas");
+
+            } else if (this.IsStalemate(this.currentTurn)) {
+
+                message.textContent = "¡Tablas por ahogado!";
 
             } else if (this.IsKingInCheck(this.currentTurn)) {
                 lastMove.check = true;
@@ -1246,6 +1275,18 @@ export class ChessController {
         return false;
     }
 
+    IsStalemate(color) {
+
+        if (
+            this.IsKingInCheck(color) === false &&
+            this.HasLegalMoves(color) === false
+        ) {
+            return true;
+        }
+
+        return false;
+    }
+
     IsKingInCheck(kingColor) {
 
         let kingRow = -1;
@@ -1273,6 +1314,33 @@ export class ChessController {
         );
     }
 
+    UpdateCapturedPieces() {
+        let whiteCaptures = document.getElementById("white-captured");
+        let blackCaptures = document.getElementById("black-captured");
+
+        whiteCaptures.innerHTML = "<span>Capturadas por blancas:</span>";
+        blackCaptures.innerHTML = "<span>Capturadas por negras:</span>";
+
+        for (let piece of this.capturedPieces.white) {
+            let image = document.createElement("img");
+
+            image.src = "./resources/images/" + piece.image;
+            image.alt = piece.color + " " + piece.type;
+            image.classList.add("captured-piece");
+
+            whiteCaptures.appendChild(image);
+        }
+
+        for (let piece of this.capturedPieces.black) {
+            let image = document.createElement("img");
+
+            image.src = "./resources/images/" + piece.image;
+            image.alt = piece.color + " " + piece.type;
+            image.classList.add("captured-piece");
+
+            blackCaptures.appendChild(image);
+        }
+    }
     
     UpdateMoveHistory() {
 
