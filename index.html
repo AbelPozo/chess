@@ -6,6 +6,7 @@
         <title>Chess Duel</title>
         <link rel="stylesheet" href="styles/style.css">
     </head>
+
     <body>
         <header>
             <h1>Chess Duel</h1>
@@ -15,14 +16,106 @@
         <main>
             <section id="menu">
                 <h2>Menú principal</h2>
+
+                <div class="setting">
+                    <label for="game-mode">Modo de juego</label>
+                    <select id="game-mode">
+                        <option value="local">Dos jugadores</option>
+                        <option value="computer">Contra la IA</option>
+                    </select>
+                </div>
+
+                <div id="color-setting" class="setting">
+                    <label for="player-color">Tu color</label>
+                    <select id="player-color">
+                        <option value="white">Blancas</option>
+                        <option value="black">Negras</option>
+                        <option value="random">Aleatorio</option>
+                    </select>
+                </div>
+
+                <div id="difficulty-setting" class="setting">
+                    <label for="ai-difficulty">Dificultad de la IA</label>
+                    <select id="ai-difficulty">
+                        <option value="easy">Fácil</option>
+                        <option value="medium" selected>Media</option>
+                        <option value="hard">Difícil</option>
+                    </select>
+                </div>
+
+                <div class="setting">
+                    <label for="time-control">Tiempo por jugador</label>
+                    <select id="time-control">
+                        <option value="0">Sin límite</option>
+                        <option value="1">1 minuto</option>
+                        <option value="3">3 minutos</option>
+                        <option value="5" selected>5 minutos</option>
+                        <option value="10">10 minutos</option>
+                        <option value="15">15 minutos</option>
+                        <option value="custom">Personalizado</option>
+                    </select>
+                </div>
+
+                <div id="custom-time-setting" class="setting" style="display: none;">
+                    <label for="custom-time">Minutos personalizados</label>
+                    <input type="number" id="custom-time" min="1" max="180" value="5">
+                </div>
+
+                <div class="setting">
+                    <label for="board-theme">Tema del tablero</label>
+                    <select id="board-theme">
+                        <option value="classic">Clásico</option>
+                        <option value="blue">Azul</option>
+                        <option value="green">Verde</option>
+                        <option value="purple">Morado</option>
+                    </select>
+                </div>
+
+                <div id="board-preview-container">
+                    <p>Vista previa del tablero</p>
+                    <div id="board-preview">
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                        <div></div><div></div><div></div><div></div>
+                    </div>
+                </div>
+
                 <button id="startButton">Nueva partida</button>
             </section>
 
             <section id="game" style="display: none;">
                 <h2>Partida</h2>
 
-                <div id="game-layout">
+                <div id="game-info">
+                    <p id="message">Turno de las blancas</p>
 
+                    <div id="clocks">
+                        <div class="clock" id="black-clock">
+                            <span>Negras</span>
+                            <strong id="black-time">05:00</strong>
+                        </div>
+
+                        <div class="clock" id="white-clock">
+                            <span>Blancas</span>
+                            <strong id="white-time">05:00</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="game-layout">
                     <div id="board-container">
                         <div id="black-captured" class="captured-pieces">
                             <span>Capturadas por negras:</span>
@@ -61,12 +154,44 @@
                         <h3>Historial de movimientos</h3>
                         <div id="moves-list"></div>
                     </div>
-
                 </div>
 
-                <p id="message">Tu turno</p>
-                <button id="restartButton">Reiniciar partida</button>
-                <button id="menuButton">Volver al menú</button>
+                <div id="promotion-menu" style="display: none;">
+                    <p>Elige una pieza</p>
+
+                    <div id="promotion-options">
+                        <button data-piece="queen">
+                            <img id="promotion-queen" src="" alt="Dama">
+                        </button>
+
+                        <button data-piece="rook">
+                            <img id="promotion-rook" src="" alt="Torre">
+                        </button>
+
+                        <button data-piece="bishop">
+                            <img id="promotion-bishop" src="" alt="Alfil">
+                        </button>
+
+                        <button data-piece="knight">
+                            <img id="promotion-knight" src="" alt="Caballo">
+                        </button>
+                    </div>
+                </div>
+
+                <div id="end-screen" style="display: none;">
+                    <div id="end-box">
+                        <h2 id="end-title">Fin de la partida</h2>
+                        <p id="end-message"></p>
+
+                        <button id="play-again">Jugar otra vez</button>
+                        <button id="end-menu">Volver al menú</button>
+                    </div>
+                </div>
+
+                <div id="game-buttons">
+                    <button id="restartButton">Reiniciar partida</button>
+                    <button id="menuButton">Volver al menú</button>
+                </div>
             </section>
         </main>
 

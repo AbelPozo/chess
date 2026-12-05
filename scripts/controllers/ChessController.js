@@ -1,24 +1,34 @@
 import { ChessBoard } from "../types/ChessBoard.js";
+import { ChessPiece } from "../types/ChessPiece.js";
+import { SoundManager } from "../SoundManager.js";
 
 export class ChessController {
 
     constructor() {
         this.chessBoard = new ChessBoard();
+
+        this.soundManager = new SoundManager();
+
         this.currentTurn = "white";
+        this.gameOver = false;
+
         this.pieceData = [];
         this.selectedSquare = null;
         this.possibleMoves = [];
+
         this.enPassantTarget = null;
+        this.promotionPending = null;
+
         this.lastMoveStart = null;
         this.lastMoveEnd = null;
+
         this.moveHistory = [];
+        this.positionCounts = {};
 
         this.capturedPieces = {
             white: [],
             black: []
         };
-
-        this.UpdateCapturedPieces();
 
         this.kingMoved = {
             white: false,
@@ -35,32 +45,81 @@ export class ChessController {
                 right: false
             }
         };
+
+        this.mode = "local";
+        this.playerColor = "white";
+        this.aiColor = "black";
+        this.difficulty = "medium";
+
+        this.initialTime = 0;
+        this.remainingTime = {
+            white: 0,
+            black: 0
+        };
+
+        this.clockInterval = null;
+        this.lastClockUpdate = 0;
+        this.aiThinking = false;
+        this.aiTimeout = null;
+
+        document.getElementById("end-screen").style.display = "none";
     }
-    
-    async StartGame() {
-        
-        const response = await fetch("./data/pieces.json");
-        this.pieceData = await response.json();
+
+    async StartGame(options = {}) {
+
+        this.soundManager.Initialize();
+
+        if (this.pieceData.length === 0) {
+            const response = await fetch("./data/pieces.json");
+            this.pieceData = await response.json();
+        }
+
+        this.StopGame();
+
+        this.mode = options.mode || "local";
+        this.difficulty = options.difficulty || "medium";
+
+        this.playerColor = options.playerColor || "white";
+
+        if (this.playerColor === "random") {
+            this.playerColor = Math.random() < 0.5
+                ? "white"
+                : "black";
+        }
+
+        this.aiColor = this.playerColor === "white"
+            ? "black"
+            : "white";
+
+        this.initialTime = Number(options.minutes) || 0;
+
+        this.remainingTime = {
+            white: this.initialTime * 60,
+            black: this.initialTime * 60
+        };
 
         this.chessBoard.CreateBoard();
-
         this.chessBoard.SetInitialPieces(this.pieceData);
 
         this.currentTurn = "white";
+        this.gameOver = false;
 
         this.selectedSquare = null;
         this.possibleMoves = [];
+
         this.enPassantTarget = null;
+        this.promotionPending = null;
+
         this.lastMoveStart = null;
         this.lastMoveEnd = null;
+
         this.moveHistory = [];
+        this.positionCounts = {};
 
         this.capturedPieces = {
             white: [],
             black: []
         };
-        
-        this.UpdateMoveHistory();
 
         this.kingMoved = {
             white: false,
@@ -78,684 +137,258 @@ export class ChessController {
             }
         };
 
+        document.getElementById("end-screen").style.display = "none";
+        document.getElementById("promotion-menu").style.display = "none";
+
+        this.UpdateCapturedPieces();
+        this.UpdateMoveHistory();
+        this.UpdateClocks();
+
+        this.RegisterPosition();
+
+        this.RenderCurrentBoard();
+
+        this.UpdateTurnMessage();
+
+        if (this.initialTime > 0) {
+            this.StartClock();
+        }
+
+        if (
+            this.mode === "computer" &&
+            this.currentTurn === this.aiColor
+        ) {
+            this.ScheduleAIMove();
+        }
+    }
+
+    StopGame() {
+
+        if (this.clockInterval !== null) {
+            clearInterval(this.clockInterval);
+            this.clockInterval = null;
+        }
+
+        if (this.aiTimeout !== null) {
+            clearTimeout(this.aiTimeout);
+            this.aiTimeout = null;
+        }
+
+        this.aiThinking = false;
+    }
+
+    RenderCurrentBoard() {
+
         const boardElement = document.getElementById("board");
-        this.chessBoard.RenderBoard(boardElement, (row, column) => {
-            this.HandleSquareClick(row, column);
-        }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
-    }
 
-    HandleSquareClick(row, column) {
-
-        if (
-            this.IsCheckmate(this.currentTurn) ||
-            this.IsStalemate(this.currentTurn)
-        ) {
-            return;
-        }
-
-        let piece = this.chessBoard.board[row][column];
-
-        if (this.selectedSquare === null) {
-
-            if (piece === null) {
-                return;
-            }
-
-            if (piece.color !== this.currentTurn) {
-                return;
-            }
-
-            this.selectedSquare = { row, column };
-            this.possibleMoves = [];
-
-            console.log("Pieza seleccionada:", piece.type);
-
-            if (piece.type === "knight") {
-                this.possibleMoves = this.GetKnightMoves(row, column);
-            }
-
-            if (piece.type === "bishop") {
-                this.possibleMoves = this.GetBishopMoves(row, column);
-            }
-
-            if (piece.type === "rook") {
-                this.possibleMoves = this.GetRookMoves(row, column);
-            }
-
-            if (piece.type === "queen") {
-                this.possibleMoves = this.GetQueenMoves(row, column);
-            }
-
-            if (piece.type === "king") {
-                this.possibleMoves = this.GetKingMoves(row, column);
-            }
-
-            if (piece.type === "pawn") {
-                this.possibleMoves = this.GetPawnMoves(row, column);
-            }
-
-            this.possibleMoves = this.possibleMoves.filter(move => {
-                return this.IsMoveSafe(
-                    row,
-                    column,
-                    move.row,
-                    move.column,
-                    piece.color
-                );
-            });
-
-            let boardElement = document.getElementById("board");
-
-            this.chessBoard.RenderBoard(boardElement, (row, column) => {
+        this.chessBoard.RenderBoard(
+            boardElement,
+            (row, column) => {
                 this.HandleSquareClick(row, column);
-            }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
-        } else {
-            
-            let startRow = this.selectedSquare.row;
-            let startColumn = this.selectedSquare.column;
-
-            let selectedPiece = this.chessBoard.board[startRow][startColumn];
-
-            let destinationPiece = this.chessBoard.board[row][column];
-
-            if (destinationPiece !== null && destinationPiece.color === this.currentTurn) {
-                this. selectedSquare = { row, column };
-
-                this.possibleMoves = [];
-
-                if (destinationPiece.type === "knight") {
-                    this.possibleMoves = this.GetKnightMoves(row, column);
-                }
-
-                if (destinationPiece.type === "bishop") {
-                    this.possibleMoves = this.GetBishopMoves(row, column);
-                }
-
-                if (destinationPiece.type === "rook") {
-                    this.possibleMoves = this.GetRookMoves(row, column);
-                }
-
-                if (destinationPiece.type === "queen") {
-                    this.possibleMoves = this.GetQueenMoves(row, column);
-                }
-
-                if (destinationPiece.type === "king") {
-                    this.possibleMoves = this.GetKingMoves(row, column);
-                }
-
-                if (destinationPiece.type === "pawn") {
-                    this.possibleMoves = this.GetPawnMoves(row, column);
-                }
-
-                this.possibleMoves = this.possibleMoves.filter(move => {
-                    return this.IsMoveSafe(
-                        row,
-                        column,
-                        move.row,
-                        move.column,
-                        destinationPiece.color
-                    );
-                });
-
-                let boardElement = document.getElementById("board");
-
-                this.chessBoard.RenderBoard(boardElement, (row, column) => {
-                    this.HandleSquareClick(row, column);
-                }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
-
-                return;
-            }
-
-            if (selectedPiece.type === "pawn") {
-
-                let validMove = this.IsValidPawnMove(
-                    selectedPiece,
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                if (validMove === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            if (selectedPiece.type === "knight") {
-
-                let validMove = this.IsValidKnightMove(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                if (validMove === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            if (selectedPiece.type === "bishop") {
-
-                let validMove = this.IsValidBishopMove(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                if (validMove === false || this.IsPathClear(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                ) === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            if (selectedPiece.type === "rook") {
-
-                let validMove = this.IsValidRookMove(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                if (validMove === false || this.IsPathClear(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                ) === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            if (selectedPiece.type === "queen") {
-
-                let validMove = this.IsValidQueenMove(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                if (validMove === false || this.IsPathClear(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                ) === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            if (selectedPiece.type === "king") {
-
-                let validMove;
-
-                if (startRow === row && Math.abs(column - startColumn) === 2) {
-                    
-                    let side = column > startColumn ? "right" : "left";
-
-                    validMove = this.CanCastle(selectedPiece.color, side);
-                } else {
-
-                    validMove = this.IsValidKingMove(
-                        startRow,
-                        startColumn,
-                        row,
-                        column
-                    );
-                }
-
-                let pathClear = this.IsPathClear(
-                    startRow,
-                    startColumn,
-                    row,
-                    column
-                );
-
-                let safeMove = this.IsKingMoveSafe(
-                    startRow,
-                    startColumn,
-                    row,
-                    column,
-                    selectedPiece.color
-                );
-
-                if (validMove === false || pathClear === false || safeMove === false) {
-                    this.selectedSquare = null;
-                    return;
-                }
-            }
-
-            let  safeMove = this.IsMoveSafe(
-                startRow,
-                startColumn,
-                row,
-                column,
-                selectedPiece.color
-            );
-
-            if (safeMove === false) {
-                this.selectedSquare = null;
-                this.possibleMoves = [];
-
-                let boardElement = document.getElementById("board");
-                this.chessBoard.RenderBoard(boardElement, (row, column) => {
-                    this.HandleSquareClick(row, column);
-                }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
-
-                return;
-            }
-
-            let capturedPiece = destinationPiece;
-
-            if (
-                selectedPiece.type === "pawn" &&
-                startColumn !== column &&
-                destinationPiece === null &&
-                this.enPassantTarget !== null &&
-                this.enPassantTarget.row === row &&
-                this.enPassantTarget.column === column
-            ) {
-                let direction = selectedPiece.color === "white" ? -1 : 1;
-
-                capturedPiece = this.chessBoard.board[row - direction][column];
-
-                this.chessBoard.board[row - direction][column] = null;
-            }
-
-            if (capturedPiece !== null) {
-                this.capturedPieces[selectedPiece.color].push(capturedPiece);
-            }
-
-            this.UpdateCapturedPieces();
-
-            this.lastMoveStart = {
-                row: startRow,
-                column: startColumn
-            };
-
-            this.lastMoveEnd = {
-                row: row,
-                column: column
-            };
-
-            let isEnPassant =
-                selectedPiece.type === "pawn" &&
-                startColumn !== column &&
-                destinationPiece === null &&
-                this.enPassantTarget !== null &&
-                this.enPassantTarget.row === row &&
-                this.enPassantTarget.column === column;
-            
-            let castling = "";
-
-            if (selectedPiece.type === "king" && Math.abs(column - startColumn) === 2) {
-                castling = column > startColumn ? "O-O" : "O-O-O";
-            }
-
-            this.moveHistory.push({
-                color: selectedPiece.color,
-                piece: selectedPiece.type,
-                startRow: startRow,
-                startColumn: startColumn,
-                endRow: row,
-                endColumn: column,
-                capture: destinationPiece !== null || isEnPassant,
-                castling: castling
-            });
-
-            this.UpdateMoveHistory();
-
-            this.chessBoard.board[row][column] = selectedPiece;
-
-            this.chessBoard.board[startRow][startColumn] = null;
-
-            if (
-                selectedPiece.type === "pawn" &&
-                Math.abs(row - startRow) === 2
-            ) {
-                this.enPassantTarget = {
-                    row: (startRow + row) / 2,
-                    column: column
-                };
-            } else {
-                this.enPassantTarget = null;
-            }
-
-            if (
-                selectedPiece.type === "king" &&
-                Math.abs(column - startColumn) === 2
-            ) {
-                let rookStartColumn = column > startColumn ? 7 : 0;
-                let rookEndColumn = column > startColumn ? 5 : 3;
-
-                this.chessBoard.board[startRow][rookEndColumn] = 
-                this.chessBoard.board[startRow][rookStartColumn];
-
-                this.chessBoard.board[startRow][rookStartColumn] = null;
-            }
-
-            if (selectedPiece.type === "king") {
-                this.kingMoved[selectedPiece.color] = true;
-            }
-
-            if (selectedPiece.type === "rook") {
-
-                if (startColumn === 0) {
-                    this.rookMoved[selectedPiece.color].left = true;
-                }
-
-                if (startColumn === 7) {
-                    this.rookMoved[selectedPiece.color].right = true;
-                }
-            }
-
-            this.selectedSquare = null;
-
-            this.possibleMoves = [];
-
-            let message = document.getElementById("message");
-
-            if (this.currentTurn === "white") {
-                this.currentTurn = "black";
-            } else {
-                this.currentTurn = "white";
-            }
-
-            let lastMove = this.moveHistory[this.moveHistory.length - 1];
-
-            if (this.IsCheckmate(this.currentTurn)) {
-                lastMove.checkmate = true;
-
-                message.textContent = "¡Jaque mate! Ganan las " + 
-                    (this.currentTurn === "white" ? "negras" : "blancas");
-
-            } else if (this.IsStalemate(this.currentTurn)) {
-
-                message.textContent = "¡Tablas por ahogado!";
-
-            } else if (this.IsKingInCheck(this.currentTurn)) {
-                lastMove.check = true;
-
-                message.textContent = "¡Jaque!";
-
-            } else if (this.currentTurn === "white") {
-                message.textContent = "Turno de las blancas";
-
-            } else {
-                message.textContent = "Turno de las negras";
-            }
-
-            this.UpdateMoveHistory();
-
-            let boardElement = document.getElementById("board");
-
-            this.chessBoard.RenderBoard(boardElement, (row, column) => {
-                this.HandleSquareClick(row, column);
-            }, this.selectedSquare, this.possibleMoves, this.lastMoveStart, this.lastMoveEnd);
-        }
-    }
-
-    IsValidPawnMove(piece, startRow, startColumn, endRow, endColumn) {
-
-        let direction = piece.color === "white" ? -1 : 1;
-
-        let initialRow = piece.color === "white" ? 6 : 1;
-
-        let rowDifference = endRow -startRow;
-        let columnDifference = Math.abs(endColumn - startColumn);
-
-        if (columnDifference === 0) {
-
-            if (this.chessBoard.board[endRow][endColumn] !== null) {
-                return false;
-            }
-
-            if (rowDifference === direction) {
-                return true;
-            }
-
-            if (startRow === initialRow && rowDifference === direction * 2) {
-                let middleRow = startRow + direction;
-
-                if (this.chessBoard.board[middleRow][startColumn] === null) {
-                    return true;
-                }
-            }
-        }
-
-        if (columnDifference === 1 && rowDifference === direction) {
-
-            let destinationPiece = this.chessBoard.board[endRow][endColumn];
-
-            if (destinationPiece !== null && destinationPiece.color !== piece.color) {
-                return true;
-            }
-        }
-
-        if (
-            columnDifference === 1 &&
-            rowDifference === direction &&
-            this.enPassantTarget !== null &&
-            this.enPassantTarget.row === endRow &&
-            this.enPassantTarget.column === endColumn
-        ) {
-            return true;
-        }
-
-        return false;
-    }
-
-    IsValidKnightMove(startRow, startColumn, endRow, endColumn) {
-
-        let rowDifference = Math.abs(endRow - startRow);
-        let columnDifference = Math.abs(endColumn - startColumn);
-
-        if (
-            (rowDifference === 2 && columnDifference === 1) ||
-            (rowDifference === 1 && columnDifference === 2)
-        ) {
-            return true;
-        }
-
-        return false;
-    }
-
-    IsValidBishopMove(startRow, startColumn, endRow, endColumn) {
-
-        let rowDifference = Math.abs(endRow - startRow);
-        let columnDifference = Math.abs(endColumn - startColumn);
-
-        if (rowDifference === columnDifference) {
-            return true;
-        }
-
-        return false;
-    }
-
-    IsValidRookMove(startRow, startColumn, endRow, endColumn) {
-
-        if (startRow === endRow || startColumn === endColumn) {
-            return true;
-        }
-
-        return false;
-    }
-
-    IsValidQueenMove(startRow, startColumn, endRow, endColumn) {
-
-        let bishopMove = this.IsValidBishopMove(
-            startRow,
-            startColumn,
-            endRow,
-            endColumn
+            },
+            this.selectedSquare,
+            this.possibleMoves,
+            this.lastMoveStart,
+            this.lastMoveEnd,
+            this.GetCheckedKingSquare()
         );
-
-        let rookMove = this.IsValidRookMove(
-            startRow,
-            startColumn,
-            endRow,
-            endColumn
-        );
-
-        return bishopMove || rookMove;
-    }
-
-    IsValidKingMove(startRow, startColumn, endRow, endColumn) {
-
-        let rowDifference = Math.abs(endRow - startRow);
-        let columnDifference = Math.abs(endColumn - startColumn);
-
-        if (rowDifference <= 1 && columnDifference <= 1) {
-            return true;
-        }
-
-        return false;
-    }
-
-    IsPathClear(startRow, startColumn, endRow, endColumn) {
-
-        let rowDirection = Math.sign(endRow - startRow);
-        let columnDirection = Math.sign(endColumn -startColumn);
-
-        let currentRow = startRow + rowDirection;
-        let currentColumn = startColumn + columnDirection;
-
-        while (currentRow !== endRow || currentColumn !== endColumn) {
-
-            if (this.chessBoard.board[currentRow][currentColumn] !== null) {
-                return false;
-            }
-
-            currentRow += rowDirection;
-            currentColumn += columnDirection;
-        }
-
-        return true;
     }
 
     IsInsideBoard(row, column) {
 
-        if (
+        return (
             row >= 0 &&
             row < 8 &&
             column >= 0 &&
             column < 8
-        ) {
-            return true;
-        }
-
-        return false;
+        );
     }
 
-    GetKnightMoves(row, column) {
+    GetPieceMoves(row, column) {
 
-        console.log("Prueba del caballo:", row, column);
+        const piece = this.chessBoard.board[row][column];
 
-        let moves = [];
-
-        let possibleMoves = [
-            [-2, -1],
-            [-2, 1],
-            [-1, -2],
-            [-1, 2],
-            [1, -2],
-            [1, 2],
-            [2, -1],
-            [2, 1]
-        ];
-
-        for (let move of possibleMoves) {
-
-            let newRow = row + move[0];
-            let newColumn = column + move[1];
-
-            if (this.IsInsideBoard(newRow, newColumn)) {
-
-                let destinationPiece = this.chessBoard.board[newRow][newColumn];
-
-                if (
-                    destinationPiece === null ||
-                    destinationPiece.color !== this.currentTurn
-                ) {
-                    moves.push({ row: newRow, column: newColumn });
-                }
-            }
+        if (piece === null) {
+            return [];
         }
 
-        console.log("Movimientos posibles:", moves);
+        if (piece.type === "pawn") {
+            return this.GetPawnMoves(row, column);
+        }
 
-        return moves;
+        if (piece.type === "knight") {
+            return this.GetKnightMoves(row, column);
+        }
+
+        if (piece.type === "bishop") {
+            return this.GetBishopMoves(row, column);
+        }
+
+        if (piece.type === "rook") {
+            return this.GetRookMoves(row, column);
+        }
+
+        if (piece.type === "queen") {
+            return [
+                ...this.GetBishopMoves(row, column),
+                ...this.GetRookMoves(row, column)
+            ];
+        }
+
+        if (piece.type === "king") {
+            return this.GetKingMoves(row, column);
+        }
+
+        return [];
     }
 
     GetPawnMoves(row, column) {
 
-        let moves = [];
+        const moves = [];
+        const piece = this.chessBoard.board[row][column];
 
-        let direction = this.chessBoard.board[row][column].color === "white" ? -1 : 1;
+        const direction = piece.color === "white" ? -1 : 1;
+        const initialRow = piece.color === "white" ? 6 : 1;
 
-        let nextRow = row + direction;
+        const nextRow = row + direction;
 
         if (
             this.IsInsideBoard(nextRow, column) &&
             this.chessBoard.board[nextRow][column] === null
         ) {
-            moves.push({ row: nextRow, column: column });
+
+            moves.push({
+                row: nextRow,
+                column: column
+            });
+
+            const twoStepsRow = row + direction * 2;
 
             if (
-                (direction === -1 && row === 6) ||
-                (direction === 1 && row === 1)
-            ) {
-
-                let twoStepsRow = row + (direction * 2);
-                
-                if (this.chessBoard.board[twoStepsRow][column] === null) {
-                    moves.push({ row: twoStepsRow, column: column });
-                }
-            }
-        }
-
-        for (let colOffset of [-1, 1]) {
-
-            let diagonalColumn = column + colOffset;
-
-            if (this.IsInsideBoard(nextRow, diagonalColumn)) {
-
-                let diagonalPiece = this.chessBoard.board[nextRow][diagonalColumn];
-
-                if (
-                    diagonalPiece !== null &&
-                    diagonalPiece.color !== this.currentTurn
-                ) {
-                    moves.push({
-                        row: nextRow,
-                        column: diagonalColumn
-                    });
-                }
-            }
-        }
-
-        if (this.enPassantTarget !== null) {
-
-            if (
-                this.enPassantTarget.row === row + direction &&
-                Math.abs(this.enPassantTarget.column - column) === 1
+                row === initialRow &&
+                this.chessBoard.board[twoStepsRow][column] === null
             ) {
                 moves.push({
-                    row: this.enPassantTarget.row,
-                    column: this.enPassantTarget.column
+                    row: twoStepsRow,
+                    column: column
                 });
+            }
+        }
+
+        for (const offset of [-1, 1]) {
+
+            const targetColumn = column + offset;
+
+            if (!this.IsInsideBoard(nextRow, targetColumn)) {
+                continue;
+            }
+
+            const target = this.chessBoard.board[nextRow][targetColumn];
+
+            if (
+                target !== null &&
+                target.color !== piece.color &&
+                target.type !== "king"
+            ) {
+                moves.push({
+                    row: nextRow,
+                    column: targetColumn
+                });
+            }
+
+            if (
+                this.enPassantTarget !== null &&
+                this.enPassantTarget.row === nextRow &&
+                this.enPassantTarget.column === targetColumn
+            ) {
+                moves.push({
+                    row: nextRow,
+                    column: targetColumn
+                });
+            }
+        }
+
+        return moves;
+    }
+
+    GetKnightMoves(row, column) {
+
+        const moves = [];
+        const piece = this.chessBoard.board[row][column];
+
+        const offsets = [
+            [-2, -1], [-2, 1],
+            [-1, -2], [-1, 2],
+            [1, -2], [1, 2],
+            [2, -1], [2, 1]
+        ];
+
+        for (const [rowOffset, columnOffset] of offsets) {
+
+            const newRow = row + rowOffset;
+            const newColumn = column + columnOffset;
+
+            if (!this.IsInsideBoard(newRow, newColumn)) {
+                continue;
+            }
+
+            const target = this.chessBoard.board[newRow][newColumn];
+
+            if (
+                target === null ||
+                (
+                    target.color !== piece.color &&
+                    target.type !== "king"
+                )
+            ) {
+                moves.push({
+                    row: newRow,
+                    column: newColumn
+                });
+            }
+        }
+
+        return moves;
+    }
+
+    GetSlidingMoves(row, column, directions) {
+
+        const moves = [];
+        const piece = this.chessBoard.board[row][column];
+
+        for (const [rowDirection, columnDirection] of directions) {
+
+            let newRow = row + rowDirection;
+            let newColumn = column + columnDirection;
+
+            while (this.IsInsideBoard(newRow, newColumn)) {
+
+                const target = this.chessBoard.board[newRow][newColumn];
+
+                if (target === null) {
+
+                    moves.push({
+                        row: newRow,
+                        column: newColumn
+                    });
+
+                } else {
+
+                    if (
+                        target.color !== piece.color &&
+                        target.type !== "king"
+                    ) {
+                        moves.push({
+                            row: newRow,
+                            column: newColumn
+                        });
+                    }
+
+                    break;
+                }
+
+                newRow += rowDirection;
+                newColumn += columnDirection;
             }
         }
 
@@ -764,118 +397,216 @@ export class ChessController {
 
     GetBishopMoves(row, column) {
 
-        let moves = [];
-
-        let directions = [
-            [-1, -1],
-            [-1, 1],
-            [1, -1],
-            [1, 1]
-        ];
-
-        for (let direction of directions) {
-
-            let newRow = row + direction[0];
-            let newColumn = column + direction[1];
-
-            while (this.IsInsideBoard(newRow, newColumn)) {
-
-                let destinationPiece = this.chessBoard.board[newRow][newColumn];
-
-                if (destinationPiece === null) {
-
-                    moves.push({ 
-                        row: newRow, 
-                        column: newColumn 
-                    });
-                } else {
-
-                    if (destinationPiece.color !== this.currentTurn) {
-                        moves.push({ 
-                            row: newRow, 
-                            column: newColumn 
-                        });
-                    }
-
-                    break;
-                }
-
-                newRow += direction[0];
-                newColumn += direction[1];
-            }
-        }
-
-        return moves;
+        return this.GetSlidingMoves(row, column, [
+            [-1, -1], [-1, 1],
+            [1, -1], [1, 1]
+        ]);
     }
 
     GetRookMoves(row, column) {
 
-        let moves = [];
+        return this.GetSlidingMoves(row, column, [
+            [-1, 0], [1, 0],
+            [0, -1], [0, 1]
+        ]);
+    }
 
-        let directions = [
-            [-1, 0],
-            [1, 0],
-            [0, -1],
-            [0, 1]
+    GetKingMoves(row, column) {
+
+        const moves = [];
+        const piece = this.chessBoard.board[row][column];
+
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [0, -1], [0, 1],
+            [1, -1], [1, 0], [1, 1]
         ];
 
-        for (let direction of directions) {
+        for (const [rowOffset, columnOffset] of directions) {
 
-            let newRow = row + direction[0];
-            let newColumn = column + direction[1];
+            const newRow = row + rowOffset;
+            const newColumn = column + columnOffset;
 
-            while (this.IsInsideBoard(newRow, newColumn)) {
+            if (!this.IsInsideBoard(newRow, newColumn)) {
+                continue;
+            }
 
-                let destinationPiece = this.chessBoard.board[newRow][newColumn];
+            const target = this.chessBoard.board[newRow][newColumn];
 
-                if (destinationPiece === null) {
+            if (
+                target !== null &&
+                (
+                    target.color === piece.color ||
+                    target.type === "king"
+                )
+            ) {
+                continue;
+            }
 
-                    moves.push({ 
-                        row: newRow, 
-                        column: newColumn 
-                    });
-                } else {
+            moves.push({
+                row: newRow,
+                column: newColumn
+            });
+        }
 
-                    if (destinationPiece.color !== this.currentTurn) {
-                        moves.push({ 
-                            row: newRow, 
-                            column: newColumn 
-                        });
+        if (this.CanCastle(piece.color, "right")) {
+            moves.push({ row: row, column: 6 });
+        }
+
+        if (this.CanCastle(piece.color, "left")) {
+            moves.push({ row: row, column: 2 });
+        }
+
+        return moves;
+    }
+
+    IsSquareAttacked(row, column, attackingColor) {
+
+        const pawnDirection = attackingColor === "white" ? -1 : 1;
+        const pawnRow = row - pawnDirection;
+
+        for (const offset of [-1, 1]) {
+
+            const pawnColumn = column + offset;
+
+            if (!this.IsInsideBoard(pawnRow, pawnColumn)) {
+                continue;
+            }
+
+            const piece = this.chessBoard.board[pawnRow][pawnColumn];
+
+            if (
+                piece !== null &&
+                piece.type === "pawn" &&
+                piece.color === attackingColor
+            ) {
+                return true;
+            }
+        }
+
+        const knightOffsets = [
+            [-2, -1], [-2, 1],
+            [-1, -2], [-1, 2],
+            [1, -2], [1, 2],
+            [2, -1], [2, 1]
+        ];
+
+        for (const [rowOffset, columnOffset] of knightOffsets) {
+
+            const r = row + rowOffset;
+            const c = column + columnOffset;
+
+            if (!this.IsInsideBoard(r, c)) {
+                continue;
+            }
+
+            const piece = this.chessBoard.board[r][c];
+
+            if (
+                piece !== null &&
+                piece.type === "knight" &&
+                piece.color === attackingColor
+            ) {
+                return true;
+            }
+        }
+
+        const directions = [
+            [-1, -1, "diagonal"],
+            [-1, 1, "diagonal"],
+            [1, -1, "diagonal"],
+            [1, 1, "diagonal"],
+            [-1, 0, "straight"],
+            [1, 0, "straight"],
+            [0, -1, "straight"],
+            [0, 1, "straight"]
+        ];
+
+        for (const [rowDirection, columnDirection, type] of directions) {
+
+            let r = row + rowDirection;
+            let c = column + columnDirection;
+            let distance = 1;
+
+            while (this.IsInsideBoard(r, c)) {
+
+                const piece = this.chessBoard.board[r][c];
+
+                if (piece !== null) {
+
+                    if (piece.color === attackingColor) {
+
+                        if (
+                            piece.type === "queen" ||
+                            (
+                                type === "diagonal" &&
+                                piece.type === "bishop"
+                            ) ||
+                            (
+                                type === "straight" &&
+                                piece.type === "rook"
+                            ) ||
+                            (
+                                distance === 1 &&
+                                piece.type === "king"
+                            )
+                        ) {
+                            return true;
+                        }
                     }
 
                     break;
                 }
 
-                newRow += direction[0];
-                newColumn += direction[1];
+                r += rowDirection;
+                c += columnDirection;
+                distance++;
             }
         }
 
-        return moves;
+        return false;
     }
-    
-    GetQueenMoves(row, column) {
 
-        let bishopMoves = this.GetBishopMoves(row, column);
-        let rookMoves = this.GetRookMoves(row, column);
+    FindKing(color) {
 
-        let moves = bishopMoves.concat(rookMoves);
+        for (let row = 0; row < 8; row++) {
+            for (let column = 0; column < 8; column++) {
 
-        return moves;
+                const piece = this.chessBoard.board[row][column];
+
+                if (
+                    piece !== null &&
+                    piece.type === "king" &&
+                    piece.color === color
+                ) {
+                    return { row, column };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    IsKingInCheck(color) {
+
+        const king = this.FindKing(color);
+
+        if (king === null) {
+            return false;
+        }
+
+        const enemy = color === "white" ? "black" : "white";
+
+        return this.IsSquareAttacked(
+            king.row,
+            king.column,
+            enemy
+        );
     }
 
     CanCastle(color, side) {
 
-        let row = color === "white" ? 7 : 0;
-
-        console.log("Enroque", color, side);
-        console.log("Rey: ", this.chessBoard.board[row][4]);
-        console.log("Torre: ", this.chessBoard.board[row][side === "right" ? 7 : 0]);
-        console.log("Casillas: ",
-            this.chessBoard.board[row][1],
-            this.chessBoard.board[row][2],
-            this.chessBoard.board[row][3],
-        );
+        const row = color === "white" ? 7 : 0;
 
         if (this.kingMoved[color]) {
             return false;
@@ -885,438 +616,798 @@ export class ChessController {
             return false;
         }
 
-        let king = this.chessBoard.board[row][4];
+        const king = this.chessBoard.board[row][4];
 
-        if (king === null || king.type !== "king" || king.color !== color) {
+        if (
+            king === null ||
+            king.type !== "king" ||
+            king.color !== color
+        ) {
             return false;
         }
 
-        let rookColumn = side === "right" ? 7 : 0;
-        let rook = this.chessBoard.board[row][rookColumn];
+        const rookColumn = side === "right" ? 7 : 0;
+        const rook = this.chessBoard.board[row][rookColumn];
 
-        if (rook === null || rook.type !== "rook" || rook.color !== color) {
+        if (
+            rook === null ||
+            rook.type !== "rook" ||
+            rook.color !== color
+        ) {
             return false;
         }
 
-        let start = side === "right" ? 5 : 1;
-        let end = side === "right" ? 6 : 3;
+        const emptyColumns = side === "right"
+            ? [5, 6]
+            : [1, 2, 3];
 
-        for (let column = start; column <= end; column++) {
-            console.log("Comprobando columna:", column, 
-                this.chessBoard.board[row][column]);
-
+        for (const column of emptyColumns) {
             if (this.chessBoard.board[row][column] !== null) {
-                console.log("Casilla ocupada:", column);
                 return false;
             }
         }
 
-        let attackingColor = color === "white" ? "black" : "white";
+        const enemy = color === "white" ? "black" : "white";
 
-        if (this.IsSquareAttacked(row, 4, attackingColor)) {
+        if (this.IsSquareAttacked(row, 4, enemy)) {
             return false;
         }
 
-        let kingPath = side === "right" ? [5, 6] : [3, 2];
+        const kingPath = side === "right" ? [5, 6] : [3, 2];
 
-        for (let column of kingPath) {
-            if (this.IsSquareAttacked(row, column, attackingColor)) {
+        for (const column of kingPath) {
+            if (this.IsSquareAttacked(row, column, enemy)) {
                 return false;
             }
         }
-
-        console.log("Enroque permitido:", color, side);
 
         return true;
     }
 
-    GetKingMoves(row, column) {
+    IsMoveSafe(startRow, startColumn, endRow, endColumn, color) {
 
-        let moves = [];
+        const board = this.chessBoard.board;
 
-        let directions = [
-            [-1, -1],
-            [-1, 0],
-            [-1, 1],
-            [0, -1],
-            [0, 1],
-            [1, -1],
-            [1, 0],
-            [1, 1]
-        ];
+        const piece = board[startRow][startColumn];
+        const target = board[endRow][endColumn];
 
-        for (let direction of directions) {
+        if (
+            piece === null ||
+            (
+                target !== null &&
+                target.type === "king"
+            )
+        ) {
+            return false;
+        }
 
-            let newRow = row + direction[0];
-            let newColumn = column + direction[1];
+        const isEnPassant =
+            piece.type === "pawn" &&
+            startColumn !== endColumn &&
+            target === null &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === endRow &&
+            this.enPassantTarget.column === endColumn;
 
-            if (this.IsInsideBoard(newRow, newColumn)) {
+        let capturedPawn = null;
+        let capturedPawnRow = -1;
 
-                let destinationPiece = this.chessBoard.board[newRow][newColumn];
+        if (isEnPassant) {
 
-                if (
-                    destinationPiece === null ||
-                    destinationPiece.color !== this.currentTurn
-                ) {
+            const direction = piece.color === "white" ? -1 : 1;
 
-                    let kingColor = this.chessBoard.board[row][column].color;
+            capturedPawnRow = endRow - direction;
+            capturedPawn = board[capturedPawnRow][endColumn];
 
-                    if (this.IsKingMoveSafe(row, column, newRow, newColumn, kingColor)) {
-                        moves.push({ row: newRow, column: newColumn });
-                    }
-                }
+            if (
+                capturedPawn === null ||
+                capturedPawn.type !== "pawn" ||
+                capturedPawn.color === color
+            ) {
+                return false;
             }
+
+            board[capturedPawnRow][endColumn] = null;
         }
 
-        if (this.CanCastle(
-            this.chessBoard.board[row][column].color,
-            "right"
-        )) {
-            moves.push({ row: row, column: 6 });
+        const isCastling =
+            piece.type === "king" &&
+            Math.abs(endColumn - startColumn) === 2;
+
+        let rook = null;
+        let rookStart = -1;
+        let rookEnd = -1;
+
+        if (isCastling) {
+
+            rookStart = endColumn > startColumn ? 7 : 0;
+            rookEnd = endColumn > startColumn ? 5 : 3;
+
+            rook = board[startRow][rookStart];
+
+            board[startRow][rookStart] = null;
+            board[startRow][rookEnd] = rook;
         }
 
-        if (this.CanCastle(
-            this.chessBoard.board[row][column].color,
-            "left"
-        )) {
-            moves.push({ row: row, column: 2 });
+        board[startRow][startColumn] = null;
+        board[endRow][endColumn] = piece;
+
+        const king = this.FindKing(color);
+        const enemy = color === "white" ? "black" : "white";
+
+        const safe = king !== null &&
+            !this.IsSquareAttacked(king.row, king.column, enemy);
+
+        board[startRow][startColumn] = piece;
+        board[endRow][endColumn] = target;
+
+        if (isEnPassant) {
+            board[capturedPawnRow][endColumn] = capturedPawn;
         }
 
-        return moves;
+        if (isCastling) {
+            board[startRow][rookEnd] = null;
+            board[startRow][rookStart] = rook;
+        }
+
+        return safe;
     }
 
-    IsSquareAttacked(row, column, attackingColor) {
+    GetLegalMoves(color) {
 
-        let direction = attackingColor === "white" ? -1 : 1;
-
-        let pawnRow = row - direction;
-
-        for (let colOffset of [-1, 1]) {
-            let pawnColumn = column + colOffset;
-
-            if (this.IsInsideBoard(pawnRow, pawnColumn)) {
-                let piece = this.chessBoard.board[pawnRow][pawnColumn];
-
-                if (piece !== null && 
-                    piece.type === "pawn" && 
-                    piece.color === attackingColor) {
-                    return true;
-                }
-            }
-        }
-
-        let knightMoves = [
-            [-2, -1],[-2, 1],
-            [-1, -2],[-1, 2],
-            [1, -2],[1, 2],
-            [2, -1],[2, 1]
-        ];
-
-        for (let move of knightMoves) {
-            let knightRow = row + move[0];
-            let knightColumn = column + move[1];
-
-            if (this.IsInsideBoard(knightRow, knightColumn)) {
-                let piece = this.chessBoard.board[knightRow][knightColumn];
-
-                if (piece !== null && 
-                    piece.type === "knight" && 
-                    piece.color === attackingColor) {
-                    return true;
-                }
-            }
-        }
-
-        let bishopDirections = [
-            [-1, -1],[-1, 1],
-            [1, -1],[1, 1]
-        ];
-
-        for (let direction of bishopDirections) {
-            let bishopRow = row + direction[0];
-            let bishopColumn = column + direction[1];
-
-            while (this.IsInsideBoard(bishopRow, bishopColumn)) {
-                let piece = this.chessBoard.board[bishopRow][bishopColumn];
-
-                if (piece !== null) {
-                    if (piece.type === "bishop" && 
-                        piece.color === attackingColor) {
-                        return true;
-                    }
-
-                    break;
-                }
-
-                bishopRow += direction[0];
-                bishopColumn += direction[1];
-            }
-        }
-
-        let rookDirections = [
-            [-1, 0],[1, 0],
-            [0, -1],[0, 1]
-        ];
-
-        for (let direction of rookDirections) {
-            let rookRow = row + direction[0];
-            let rookColumn = column + direction[1];
-
-            while (this.IsInsideBoard(rookRow, rookColumn)) {
-                let piece = this.chessBoard.board[rookRow][rookColumn];
-
-                if (piece !== null) {
-                    if (piece.type === "rook" && 
-                        piece.color === attackingColor) {
-                        return true;
-                    }
-
-                    break;
-                }
-
-                rookRow += direction[0];
-                rookColumn += direction[1];
-            }
-        }
-
-        let queenDirections = [
-        [-1, -1], [-1, 1],
-        [1, -1], [1, 1],
-        [-1, 0], [1, 0],
-        [0, -1], [0, 1]
-        ];
-
-        for (let direction of queenDirections) {
-            let queenRow = row + direction[0];
-            let queenColumn = column + direction[1];
-
-            while (this.IsInsideBoard(queenRow, queenColumn)) {
-                let piece = this.chessBoard.board[queenRow][queenColumn];
-
-                if (piece !== null) {
-                    if (piece.type === "queen" && 
-                        piece.color === attackingColor) {
-                        return true;
-                    }
-
-                    break;
-                }
-
-                queenRow += direction[0];
-                queenColumn += direction[1];
-            }
-        }
-
-        let kingDirections = [
-            [-1, -1], [-1, 0], [-1, 1],
-            [0, -1],          [0, 1],
-            [1, -1], [1, 0], [1, 1]
-        ];
-
-        for (let direction of kingDirections) {
-            let kingRow = row + direction[0];
-            let kingColumn = column + direction[1];
-
-            if (this.IsInsideBoard(kingRow, kingColumn)) {
-                let piece = this.chessBoard.board[kingRow][kingColumn];
-
-                if (piece !== null && 
-                    piece.type === "king" && 
-                    piece.color === attackingColor) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    IsKingMoveSafe(startRow, startColumn, endRow, endColumn, kingColor) {
-
-        let king = this.chessBoard.board[startRow][startColumn];
-        let destinationPiece = this.chessBoard.board[endRow][endColumn];
-
-        this.chessBoard.board[startRow][startColumn] = null;
-        this.chessBoard.board[endRow][endColumn] = king;
-
-        let attackingColor = kingColor === "white" ? "black" : "white";
-
-        let isAttacked = this.IsSquareAttacked(
-            endRow, 
-            endColumn, 
-            attackingColor
-        );
-
-        this.chessBoard.board[startRow][startColumn] = king;
-        this.chessBoard.board[endRow][endColumn] = destinationPiece;
-
-        return !isAttacked;
-    }
-
-    IsMoveSafe(startRow, startColumn, endRow, endColumn, pieceColor) {
-
-        let piece = this.chessBoard.board[startRow][startColumn];
-        let destinationPiece = this.chessBoard.board[endRow][endColumn];
-
-        this.chessBoard.board[startRow][startColumn] = null;
-        this.chessBoard.board[endRow][endColumn] = piece;
-
-        let kingRow = -1;
-        let kingColumn = -1;
+        const legalMoves = [];
 
         for (let row = 0; row < 8; row++) {
             for (let column = 0; column < 8; column++) {
-                let currentPiece = this.chessBoard.board[row][column];
 
-                if (currentPiece !== null && 
-                    currentPiece.type === "king" && 
-                    currentPiece.color === pieceColor) {
-                    kingRow = row;
-                    kingColumn = column;
+                const piece = this.chessBoard.board[row][column];
+
+                if (piece === null || piece.color !== color) {
+                    continue;
+                }
+
+                const moves = this.GetPieceMoves(row, column);
+
+                for (const move of moves) {
+
+                    if (
+                        this.IsMoveSafe(
+                            row,
+                            column,
+                            move.row,
+                            move.column,
+                            color
+                        )
+                    ) {
+                        legalMoves.push({
+                            startRow: row,
+                            startColumn: column,
+                            endRow: move.row,
+                            endColumn: move.column
+                        });
+                    }
                 }
             }
         }
 
-        let attackingColor = pieceColor === "white" ? "black" : "white";
-
-        let isAttacked = this.IsSquareAttacked(
-            kingRow, 
-            kingColumn, 
-            attackingColor
-        );
-
-        this.chessBoard.board[startRow][startColumn] = piece;
-        this.chessBoard.board[endRow][endColumn] = destinationPiece;
-
-        return !isAttacked;
+        return legalMoves;
     }
 
     HasLegalMoves(color) {
 
-        let previousTurn = this.currentTurn;
-
-        this.currentTurn = color;
-
-        for (let row = 0; row < 8; row++) {
-            for (let column = 0; column < 8; column++) {
-                
-                let piece = this.chessBoard.board[row][column];
-
-                if (piece !== null && piece.color === color) {
-
-                    let moves = [];
-
-                    if (piece.type === "pawn") {
-                        moves = this.GetPawnMoves(row, column);
-                    }
-
-                    if (piece.type === "knight") {
-                        moves = this.GetKnightMoves(row, column);
-                    }
-
-                    if (piece.type === "bishop") {
-                        moves = this.GetBishopMoves(row, column);
-                    }
-                    
-                    if (piece.type === "rook") {
-                        moves = this.GetRookMoves(row, column);
-                    }
-
-                    if (piece.type === "queen") {
-                        moves = this.GetQueenMoves(row, column);
-                    }
-
-                    if (piece.type === "king") {
-                        moves = this.GetKingMoves(row, column);
-                    }
-
-                    for (let move of moves) {
-
-                        let safeMove;
-
-                        if (piece.type === "king") {
-                            safeMove = this.IsKingMoveSafe(
-                                row,
-                                column,
-                                move.row,
-                                move.column,
-                                color
-                            );
-                        } else {
-                            safeMove = this.IsMoveSafe(
-                                row,
-                                column,
-                                move.row,
-                                move.column,
-                                color
-                            );
-                        }
-
-                        if (safeMove) {
-                            this.currentTurn = previousTurn;
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        this.currentTurn = previousTurn;
-
-        return false;
+        return this.GetLegalMoves(color).length > 0;
     }
 
     IsCheckmate(color) {
 
-        if (this.IsKingInCheck(color) && this.HasLegalMoves(color) === false) {
-            return true;
-        }
-
-        return false;
+        return (
+            this.IsKingInCheck(color) &&
+            !this.HasLegalMoves(color)
+        );
     }
 
     IsStalemate(color) {
 
+        return (
+            !this.IsKingInCheck(color) &&
+            !this.HasLegalMoves(color)
+        );
+    }
+
+    HandleSquareClick(row, column) {
+
         if (
-            this.IsKingInCheck(color) === false &&
-            this.HasLegalMoves(color) === false
+            this.gameOver ||
+            this.promotionPending !== null ||
+            this.aiThinking
         ) {
+            return;
+        }
+
+        if (
+            this.mode === "computer" &&
+            this.currentTurn === this.aiColor
+        ) {
+            return;
+        }
+
+        const piece = this.chessBoard.board[row][column];
+
+        if (this.selectedSquare === null) {
+
+            if (piece === null || piece.color !== this.currentTurn) {
+                return;
+            }
+
+            this.SelectPiece(row, column);
+            return;
+        }
+
+        const startRow = this.selectedSquare.row;
+        const startColumn = this.selectedSquare.column;
+
+        if (
+            piece !== null &&
+            piece.color === this.currentTurn
+        ) {
+            this.SelectPiece(row, column);
+            return;
+        }
+
+        const validMove = this.possibleMoves.some(move =>
+            move.row === row && move.column === column
+        );
+
+        if (!validMove) {
+            this.selectedSquare = null;
+            this.possibleMoves = [];
+            this.RenderCurrentBoard();
+            return;
+        }
+
+        this.ExecuteMove(
+            startRow,
+            startColumn,
+            row,
+            column,
+            false
+        );
+    }
+
+    SelectPiece(row, column) {
+
+        this.selectedSquare = { row, column };
+
+        this.possibleMoves = this.GetPieceMoves(row, column).filter(move =>
+            this.IsMoveSafe(
+                row,
+                column,
+                move.row,
+                move.column,
+                this.currentTurn
+            )
+        );
+
+        this.RenderCurrentBoard();
+    }
+
+    ExecuteMove(startRow, startColumn, endRow, endColumn, fromAI = false) {
+
+        if (this.gameOver) {
+            return;
+        }
+
+        const board = this.chessBoard.board;
+
+        const piece = board[startRow][startColumn];
+
+        if (piece === null) {
+            return;
+        }
+
+        const target = board[endRow][endColumn];
+
+        const isCapture =
+            target !== null ||
+            (
+                piece.type === "pawn" &&
+                startColumn !== endColumn &&
+                this.enPassantTarget !== null &&
+                this.enPassantTarget.row === endRow &&
+                this.enPassantTarget.column === endColumn
+            );
+
+        const isEnPassant =
+            piece.type === "pawn" &&
+            startColumn !== endColumn &&
+            target === null &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === endRow &&
+            this.enPassantTarget.column === endColumn;
+
+        let capturedPiece = target;
+
+        if (isEnPassant) {
+
+            const direction = piece.color === "white" ? -1 : 1;
+            const capturedRow = endRow - direction;
+
+            capturedPiece = board[capturedRow][endColumn];
+            board[capturedRow][endColumn] = null;
+        }
+
+        if (capturedPiece !== null) {
+
+            this.capturedPieces[piece.color].push(capturedPiece);
+
+            this.UpdateRookRightsAfterCapture(
+                capturedPiece,
+                isEnPassant ? endRow - (piece.color === "white" ? -1 : 1) : endRow,
+                endColumn
+            );
+        }
+
+        this.soundManager.Play(
+            isCapture ? "capture" : "move"
+        );
+
+        const castling =
+            piece.type === "king" &&
+            Math.abs(endColumn - startColumn) === 2;
+
+        let castlingNotation = "";
+
+        if (castling) {
+
+            castlingNotation = endColumn > startColumn
+                ? "O-O"
+                : "O-O-O";
+        }
+
+        this.lastMoveStart = {
+            row: startRow,
+            column: startColumn
+        };
+
+        this.lastMoveEnd = {
+            row: endRow,
+            column: endColumn
+        };
+
+        this.moveHistory.push({
+            color: piece.color,
+            piece: piece.type,
+            startRow,
+            startColumn,
+            endRow,
+            endColumn,
+            capture: capturedPiece !== null,
+            castling: castlingNotation,
+            promotion: null,
+            check: false,
+            checkmate: false
+        });
+
+        board[endRow][endColumn] = piece;
+        board[startRow][startColumn] = null;
+
+        if (piece.type === "king") {
+            this.kingMoved[piece.color] = true;
+        }
+
+        if (piece.type === "rook") {
+
+            if (startColumn === 0) {
+                this.rookMoved[piece.color].left = true;
+            }
+
+            if (startColumn === 7) {
+                this.rookMoved[piece.color].right = true;
+            }
+        }
+
+        if (castling) {
+
+            const rookStart = endColumn > startColumn ? 7 : 0;
+            const rookEnd = endColumn > startColumn ? 5 : 3;
+
+            board[startRow][rookEnd] = board[startRow][rookStart];
+            board[startRow][rookStart] = null;
+        }
+
+        if (
+            piece.type === "pawn" &&
+            Math.abs(endRow - startRow) === 2
+        ) {
+            this.enPassantTarget = {
+                row: (startRow + endRow) / 2,
+                column: endColumn
+            };
+        } else {
+            this.enPassantTarget = null;
+        }
+
+        this.selectedSquare = null;
+        this.possibleMoves = [];
+
+        this.UpdateCapturedPieces();
+
+        if (
+            piece.type === "pawn" &&
+            (endRow === 0 || endRow === 7)
+        ) {
+
+            this.promotionPending = {
+                row: endRow,
+                column: endColumn,
+                color: piece.color
+            };
+
+            if (fromAI) {
+                this.PromotePawn("queen");
+                return;
+            }
+
+            this.ShowPromotionMenu(piece.color);
+            this.RenderCurrentBoard();
+            return;
+        }
+
+        this.CompleteTurn();
+    }
+
+    UpdateRookRightsAfterCapture(piece, row, column) {
+
+        if (piece.type !== "rook") {
+            return;
+        }
+
+        const originalRow = piece.color === "white" ? 7 : 0;
+
+        if (row !== originalRow) {
+            return;
+        }
+
+        if (column === 0) {
+            this.rookMoved[piece.color].left = true;
+        }
+
+        if (column === 7) {
+            this.rookMoved[piece.color].right = true;
+        }
+    }
+
+    ShowPromotionMenu(color) {
+
+        const board = document.getElementById("board");
+        const menu = document.getElementById("promotion-menu");
+        const options = document.getElementById("promotion-options");
+
+        const pieces = ["queen", "rook", "bishop", "knight"];
+
+        for (const type of pieces) {
+
+            const data = this.pieceData.find(piece => piece.type === type);
+
+            const image = color === "white"
+                ? data.whiteImage
+                : data.blackImage;
+
+            document.getElementById("promotion-" + type).src =
+                "./resources/images/" + image;
+        }
+
+        const squareSize = board.clientWidth / 8;
+
+        const left = board.offsetLeft +
+            this.promotionPending.column * squareSize;
+
+        const top = board.offsetTop +
+            this.promotionPending.row * squareSize;
+
+        menu.style.left = left + "px";
+        menu.style.top = top + "px";
+
+        options.style.flexDirection =
+            color === "white" ? "column-reverse" : "column";
+
+        menu.style.display = "block";
+    }
+
+    PromotePawn(type) {
+
+        if (
+            this.promotionPending === null ||
+            this.gameOver ||
+            !["queen", "rook", "bishop", "knight"].includes(type)
+        ) {
+            return;
+        }
+
+        const { row, column, color } = this.promotionPending;
+
+        const data = this.pieceData.find(piece => piece.type === type);
+
+        const image = color === "white"
+            ? data.whiteImage
+            : data.blackImage;
+
+        this.chessBoard.board[row][column] =
+            new ChessPiece(type, color, image);
+
+        const lastMove = this.moveHistory[this.moveHistory.length - 1];
+
+        if (lastMove) {
+            lastMove.promotion = type;
+        }
+
+        this.promotionPending = null;
+
+        document.getElementById("promotion-menu").style.display = "none";
+
+        this.CompleteTurn();
+    }
+
+    CompleteTurn() {
+
+        this.currentTurn = this.currentTurn === "white"
+            ? "black"
+            : "white";
+
+        this.RegisterPosition();
+
+        this.CheckGameStatus();
+
+        this.UpdateMoveHistory();
+        this.UpdateCapturedPieces();
+        this.UpdateClocks();
+
+        this.RenderCurrentBoard();
+
+        if (
+            !this.gameOver &&
+            this.mode === "computer" &&
+            this.currentTurn === this.aiColor
+        ) {
+            this.ScheduleAIMove();
+        }
+    }
+
+    CheckGameStatus() {
+
+        const lastMove = this.moveHistory[this.moveHistory.length - 1];
+
+        if (this.IsCheckmate(this.currentTurn)) {
+
+            if (lastMove) {
+                lastMove.checkmate = true;
+            }
+
+            const winner = this.currentTurn === "white"
+                ? "black"
+                : "white";
+
+            this.EndGame(
+                "¡Jaque mate!",
+                winner === "white" ? "Ganan las blancas" : "Ganan las negras"
+            );
+
+            this.UpdateMoveHistory();
+            return;
+        }
+
+        if (this.IsStalemate(this.currentTurn)) {
+            this.EndGame("Tablas", "Empate");
+            return;
+        }
+
+        if (this.IsInsufficientMaterial()) {
+            this.EndGame("Tablas", "Empate");
+            return;
+        }
+
+        if (this.IsKingInCheck(this.currentTurn)) {
+
+            this.soundManager.Play("check");
+
+            if (lastMove) {
+                lastMove.check = true;
+            }
+
+            this.UpdateTurnMessage("¡Jaque!");
+            this.UpdateMoveHistory();
+            return;
+        }
+
+        this.UpdateTurnMessage();
+    }
+
+    UpdateTurnMessage(extra = "") {
+
+        const name = this.currentTurn === "white"
+            ? "blancas"
+            : "negras";
+
+        let message = "Turno de las " + name;
+
+        if (
+            this.mode === "computer" &&
+            this.currentTurn === this.aiColor
+        ) {
+            message = "Turno de la IA";
+        }
+
+        if (extra !== "") {
+            message = extra + " " + message;
+        }
+
+        document.getElementById("message").textContent = message;
+    }
+
+    IsInsufficientMaterial() {
+
+        const pieces = [];
+
+        for (let row = 0; row < 8; row++) {
+            for (let column = 0; column < 8; column++) {
+
+                const piece = this.chessBoard.board[row][column];
+
+                if (
+                    piece !== null &&
+                    piece.type !== "king"
+                ) {
+                    pieces.push({
+                        piece,
+                        row,
+                        column
+                    });
+                }
+            }
+        }
+
+        if (pieces.length === 0) {
             return true;
+        }
+
+        if (pieces.length === 1) {
+
+            return (
+                pieces[0].piece.type === "bishop" ||
+                pieces[0].piece.type === "knight"
+            );
+        }
+
+        if (pieces.every(item => item.piece.type === "bishop")) {
+
+            const squareColors = pieces.map(item =>
+                (item.row + item.column) % 2
+            );
+
+            return squareColors.every(color =>
+                color === squareColors[0]
+            );
         }
 
         return false;
     }
 
-    IsKingInCheck(kingColor) {
+    GetPositionKey() {
 
-        let kingRow = -1;
-        let kingColumn = -1;
+        let position = "";
 
         for (let row = 0; row < 8; row++) {
             for (let column = 0; column < 8; column++) {
-                let piece = this.chessBoard.board[row][column];
 
-                if (piece !== null &&
-                    piece.type === "king" &&
-                    piece.color === kingColor) {
-                    kingRow = row;
-                    kingColumn = column;
+                const piece = this.chessBoard.board[row][column];
+
+                if (piece === null) {
+                    position += "-";
+                } else {
+                    position += piece.color[0] + piece.type[0] + ",";
                 }
             }
         }
 
-        let attackingColor = kingColor === "white" ? "black" : "white";
+        let castling = "";
 
-        return this.IsSquareAttacked(
-            kingRow, 
-            kingColumn, 
-            attackingColor
-        );
+        for (const color of ["white", "black"]) {
+
+            const row = color === "white" ? 7 : 0;
+            const king = this.chessBoard.board[row][4];
+
+            if (
+                king === null ||
+                king.type !== "king" ||
+                king.color !== color ||
+                this.kingMoved[color]
+            ) {
+                continue;
+            }
+
+            const leftRook = this.chessBoard.board[row][0];
+            const rightRook = this.chessBoard.board[row][7];
+
+            if (
+                !this.rookMoved[color].left &&
+                leftRook?.type === "rook" &&
+                leftRook.color === color
+            ) {
+                castling += color === "white" ? "Q" : "q";
+            }
+
+            if (
+                !this.rookMoved[color].right &&
+                rightRook?.type === "rook" &&
+                rightRook.color === color
+            ) {
+                castling += color === "white" ? "K" : "k";
+            }
+        }
+
+        let enPassant = "-";
+
+        if (this.enPassantTarget !== null) {
+
+            const direction = this.currentTurn === "white" ? -1 : 1;
+            const pawnRow = this.enPassantTarget.row - direction;
+
+            for (const offset of [-1, 1]) {
+
+                const pawnColumn = this.enPassantTarget.column + offset;
+
+                if (!this.IsInsideBoard(pawnRow, pawnColumn)) {
+                    continue;
+                }
+
+                const pawn = this.chessBoard.board[pawnRow][pawnColumn];
+
+                if (
+                    pawn !== null &&
+                    pawn.type === "pawn" &&
+                    pawn.color === this.currentTurn
+                ) {
+                    enPassant =
+                        this.enPassantTarget.row + "," +
+                        this.enPassantTarget.column;
+                }
+            }
+        }
+
+        return position +
+            "|" + this.currentTurn +
+            "|" + castling +
+            "|" + enPassant;
+    }
+
+    RegisterPosition() {
+
+        const key = this.GetPositionKey();
+
+        if (!this.positionCounts[key]) {
+            this.positionCounts[key] = 0;
+        }
+
+        this.positionCounts[key]++;
+
+        if (this.positionCounts[key] >= 3) {
+            this.EndGame("Tablas", "Empate");
+        }
+    }
+
+    GetCheckedKingSquare() {
+
+        if (!this.IsKingInCheck(this.currentTurn)) {
+            return null;
+        }
+
+        return this.FindKing(this.currentTurn);
     }
 
     UpdateCapturedPieces() {
-        let whiteCaptures = document.getElementById("white-captured");
-        let blackCaptures = document.getElementById("black-captured");
+
+        const whiteContainer = document.getElementById("white-captured");
+        const blackContainer = document.getElementById("black-captured");
 
         const values = {
             pawn: 1,
@@ -1334,91 +1425,903 @@ export class ChessController {
             queen: 5
         };
 
-        let whiteScore = this.capturedPieces.white.reduce(
-            (total, piece) => total + (values[piece.type] || 0), 0
+        const whiteScore = this.capturedPieces.white.reduce(
+            (total, piece) => total + (values[piece.type] || 0),
+            0
         );
 
-        let blackScore = this.capturedPieces.black.reduce(
-            (total, piece) => total + (values[piece.type] || 0), 0
+        const blackScore = this.capturedPieces.black.reduce(
+            (total, piece) => total + (values[piece.type] || 0),
+            0
         );
 
-        let difference = whiteScore - blackScore;
+        const difference = whiteScore - blackScore;
 
-        whiteCaptures.innerHTML =
+        whiteContainer.innerHTML =
             "Capturadas por blancas:" +
             (difference > 0 ? " +" + difference : "");
 
-        blackCaptures.innerHTML =
+        blackContainer.innerHTML =
             "Capturadas por negras:" +
             (difference < 0 ? " +" + Math.abs(difference) : "");
 
-        for (let color of ["white", "black"]) {
-            let container = color === "white" ? whiteCaptures : blackCaptures;
+        for (const color of ["white", "black"]) {
 
-            let pieces = [...this.capturedPieces[color]];
+            const container = color === "white"
+                ? whiteContainer
+                : blackContainer;
+
+            const pieces = [...this.capturedPieces[color]];
 
             pieces.sort((a, b) => order[a.type] - order[b.type]);
 
-            for (let piece of pieces) {
-                let image = document.createElement("img");
+            const groups = {};
 
-                image.src = "./resources/images/" + piece.image;
-                image.alt = piece.color + " " + piece.type;
-                image.classList.add("captured-piece");
+            for (const piece of pieces) {
 
-                container.appendChild(image);
+                if (!groups[piece.type]) {
+                    groups[piece.type] = [];
+                }
+
+                groups[piece.type].push(piece);
+            }
+
+            for (const type of Object.keys(order)) {
+
+                if (!groups[type]) {
+                    continue;
+                }
+
+                const group = document.createElement("div");
+                group.classList.add("captured-group");
+
+                for (const piece of groups[type]) {
+
+                    const image = document.createElement("img");
+
+                    image.src = "./resources/images/" + piece.image;
+                    image.alt = piece.color + " " + piece.type;
+                    image.classList.add("captured-piece");
+
+                    group.appendChild(image);
+                }
+
+                container.appendChild(group);
             }
         }
     }
-    
+
     UpdateMoveHistory() {
 
-        let movesList = document.getElementById("moves-list");
+        const movesList = document.getElementById("moves-list");
 
         movesList.innerHTML = "";
 
-        for (let i = 0; i < this.moveHistory.length; i++) {
+        const notation = move => {
 
-            let move = this.moveHistory[i];
+            if (!move) {
+                return "";
+            }
 
-            let symbol = "";
+            const symbols = {
+                king: move.color === "white" ? "♔" : "♚",
+                queen: move.color === "white" ? "♕" : "♛",
+                rook: move.color === "white" ? "♖" : "♜",
+                bishop: move.color === "white" ? "♗" : "♝",
+                knight: move.color === "white" ? "♘" : "♞"
+            };
 
-            if (move.piece === "knight") symbol = move.color === "white" ? "♘" : "♞";
-            if (move.piece === "bishop") symbol = move.color === "white" ? "♗" : "♝";
-            if (move.piece === "rook") symbol = move.color === "white" ? "♖" : "♜";
-            if (move.piece === "queen") symbol = move.color === "white" ? "♕" : "♛";
-            if (move.piece === "king") symbol = move.color === "white" ? "♔" : "♚";
+            const symbol = symbols[move.piece] || "";
+            const file = String.fromCharCode(97 + move.endColumn);
+            const rank = 8 - move.endRow;
 
-            let endColumn = String.fromCharCode(97 + move.endColumn);
-            let endRow = 8 - move.endRow;
+            let result = move.castling ||
+                symbol +
+                (move.capture ? "x" : "") +
+                file +
+                rank;
 
-            let captureSymbol = move.capture ? "x" : "";
+            if (move.promotion) {
+                const promotionSymbols = {
+                    queen: "D",
+                    rook: "T",
+                    bishop: "A",
+                    knight: "C"
+                };
 
-            let notation;
-
-            if (move.castling !== "") {
-                notation = move.castling;
-            } else {
-                notation = symbol + captureSymbol + endColumn + endRow;
+                result += "=" + promotionSymbols[move.promotion];
             }
 
             if (move.checkmate) {
-                notation += "#";
+                result += "#";
             } else if (move.check) {
-                notation += "+";
+                result += "+";
             }
 
-            let listItem = document.createElement("span");
+            return result;
+        };
 
-            if (i % 2 === 0) {
-                listItem.textContent = (Math.floor(i / 2) + 1) + ". " + notation + " ";
-            } else {
-                listItem.textContent = notation + " ";
-            }
+        for (let i = 0; i < this.moveHistory.length; i += 2) {
 
-            movesList.appendChild(listItem);
+            const whiteMove = this.moveHistory[i];
+            const blackMove = this.moveHistory[i + 1];
 
-            movesList.scrollTop = movesList.scrollHeight;
+            const row = document.createElement("div");
+            row.classList.add("move-row");
+
+            const number = document.createElement("span");
+            number.textContent = (Math.floor(i / 2) + 1) + ".";
+
+            const white = document.createElement("span");
+            white.textContent = notation(whiteMove);
+
+            const black = document.createElement("span");
+            black.textContent = notation(blackMove);
+
+            row.appendChild(number);
+            row.appendChild(white);
+            row.appendChild(black);
+
+            movesList.appendChild(row);
         }
+
+        movesList.scrollTop = movesList.scrollHeight;
+    }
+
+    EndGame(title, result) {
+
+        if (this.gameOver) {
+            return;
+        }
+
+        this.soundManager.Play("end");
+
+        this.gameOver = true;
+        this.StopGame();
+
+        document.getElementById("end-title").textContent = title;
+        document.getElementById("end-message").textContent = result;
+        document.getElementById("end-screen").style.display = "flex";
+    }
+
+    StartClock() {
+
+        this.lastClockUpdate = Date.now();
+
+        this.clockInterval = setInterval(() => {
+
+            if (this.gameOver) {
+                return;
+            }
+
+            const now = Date.now();
+            const elapsed = Math.floor(
+                (now - this.lastClockUpdate) / 1000
+            );
+
+            if (elapsed < 1) {
+                return;
+            }
+
+            this.lastClockUpdate += elapsed * 1000;
+
+            this.remainingTime[this.currentTurn] -= elapsed;
+
+            if (this.remainingTime[this.currentTurn] <= 0) {
+
+                this.remainingTime[this.currentTurn] = 0;
+
+                const winner = this.currentTurn === "white"
+                    ? "black"
+                    : "white";
+
+                this.UpdateClocks();
+
+                this.EndGame(
+                    "Tiempo agotado",
+                    winner === "white"
+                        ? "Ganan las blancas"
+                        : "Ganan las negras"
+                );
+
+                return;
+            }
+
+            this.UpdateClocks();
+
+        }, 250);
+    }
+
+    UpdateClocks() {
+
+        const formatTime = seconds => {
+
+            const minutes = Math.floor(seconds / 60);
+            const remainingSeconds = seconds % 60;
+
+            return String(minutes).padStart(2, "0") +
+                ":" +
+                String(remainingSeconds).padStart(2, "0");
+        };
+
+        document.getElementById("white-time").textContent =
+            formatTime(this.remainingTime.white);
+
+        document.getElementById("black-time").textContent =
+            formatTime(this.remainingTime.black);
+
+        document.getElementById("white-clock").classList.toggle(
+            "active",
+            this.currentTurn === "white" && this.initialTime > 0
+        );
+
+        document.getElementById("black-clock").classList.toggle(
+            "active",
+            this.currentTurn === "black" && this.initialTime > 0
+        );
+
+        document.getElementById("white-clock").classList.toggle(
+            "low-time",
+            this.remainingTime.white <= 30 && this.initialTime > 0
+        );
+
+        document.getElementById("black-clock").classList.toggle(
+            "low-time",
+            this.remainingTime.black <= 30 && this.initialTime > 0
+        );
+
+        document.getElementById("clocks").style.display =
+            this.initialTime > 0 ? "flex" : "none";
+    }
+
+    SetupPromotionButtons() {
+
+        const buttons = document.querySelectorAll(
+            "#promotion-options button"
+        );
+
+        buttons.forEach(button => {
+
+            button.addEventListener("click", () => {
+                this.PromotePawn(button.dataset.piece);
+            });
+        });
+    }
+
+    
+    //IA
+
+    ScheduleAIMove() {
+
+        if (this.gameOver || this.aiThinking) {
+            return;
+        }
+
+        this.aiThinking = true;
+        this.UpdateTurnMessage("La IA está pensando.");
+
+        this.aiTimeout = setTimeout(() => {
+
+            this.aiTimeout = null;
+
+            if (
+                this.gameOver ||
+                this.mode !== "computer" ||
+                this.currentTurn !== this.aiColor
+            ) {
+                this.aiThinking = false;
+                return;
+            }
+
+            this.MakeAIMove();
+
+        }, 350);
+    }
+
+    MakeAIMove() {
+
+        if (
+            this.gameOver ||
+            this.mode !== "computer" ||
+            this.currentTurn !== this.aiColor
+        ) {
+            this.aiThinking = false;
+            return;
+        }
+
+        const moves = this.GetLegalMoves(this.aiColor);
+
+        if (moves.length === 0) {
+            this.aiThinking = false;
+            this.CheckGameStatus();
+            return;
+        }
+
+        let selectedMove;
+
+        if (this.difficulty === "hard") {
+
+            selectedMove = this.FindBestAIMove(moves, 4);
+
+        } else {
+
+            const scoredMoves = moves.map(move => ({
+                move,
+                score: this.EvaluateAIMove(move)
+            }));
+
+            scoredMoves.sort((a, b) => b.score - a.score);
+
+            let selected;
+
+            if (this.difficulty === "easy") {
+
+                selected = scoredMoves[
+                    Math.floor(Math.random() * scoredMoves.length)
+                ];
+
+            } else {
+
+                const candidates = scoredMoves.slice(
+                    0,
+                    Math.min(4, scoredMoves.length)
+                );
+
+                selected = candidates[
+                    Math.floor(Math.random() * candidates.length)
+                ];
+            }
+
+            selectedMove = selected.move;
+        }
+
+        this.aiThinking = false;
+
+        this.ExecuteMove(
+            selectedMove.startRow,
+            selectedMove.startColumn,
+            selectedMove.endRow,
+            selectedMove.endColumn,
+            true
+        );
+    }
+
+    EvaluateAIMove(move) {
+
+        const board = this.chessBoard.board;
+
+        const piece = board[move.startRow][move.startColumn];
+        const target = board[move.endRow][move.endColumn];
+
+        const values = {
+            pawn: 10,
+            knight: 30,
+            bishop: 30,
+            rook: 50,
+            queen: 90,
+            king: 900
+        };
+
+        let score = Math.random() * 2;
+        let capturedPiece = target;
+
+        const isEnPassant =
+            piece.type === "pawn" &&
+            move.startColumn !== move.endColumn &&
+            target === null &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === move.endRow &&
+            this.enPassantTarget.column === move.endColumn;
+
+        let capturedPawnRow = -1;
+
+        if (isEnPassant) {
+
+            const direction = piece.color === "white" ? -1 : 1;
+
+            capturedPawnRow = move.endRow - direction;
+            capturedPiece = board[capturedPawnRow][move.endColumn];
+        }
+
+        if (capturedPiece !== null) {
+            score += values[capturedPiece.type] * 2;
+        }
+
+        const isPromotion =
+            piece.type === "pawn" &&
+            (move.endRow === 0 || move.endRow === 7);
+
+        if (isPromotion) {
+            score += 80;
+        }
+
+        const centerDistance =
+            Math.abs(3.5 - move.endColumn) +
+            Math.abs(3.5 - move.endRow);
+
+        score += (7 - centerDistance) * 0.7;
+
+        const isCastling =
+            piece.type === "king" &&
+            Math.abs(move.endColumn - move.startColumn) === 2;
+
+        let rook = null;
+        let rookStart = -1;
+        let rookEnd = -1;
+
+        if (isCastling) {
+
+            rookStart = move.endColumn > move.startColumn ? 7 : 0;
+            rookEnd = move.endColumn > move.startColumn ? 5 : 3;
+
+            rook = board[move.startRow][rookStart];
+        }
+
+        let simulatedPiece = piece;
+
+        if (isPromotion) {
+            simulatedPiece = {
+                ...piece,
+                type: "queen"
+            };
+        }
+
+        board[move.startRow][move.startColumn] = null;
+
+        if (isEnPassant) {
+            board[capturedPawnRow][move.endColumn] = null;
+        }
+
+        board[move.endRow][move.endColumn] = simulatedPiece;
+
+        if (isCastling) {
+            board[move.startRow][rookStart] = null;
+            board[move.startRow][rookEnd] = rook;
+        }
+
+        const enemyColor = this.aiColor === "white"
+            ? "black"
+            : "white";
+
+        if (this.IsKingInCheck(enemyColor)) {
+            score += 15;
+        }
+
+        if (this.IsSquareAttacked(
+            move.endRow,
+            move.endColumn,
+            enemyColor
+        )) {
+            score -= values[simulatedPiece.type] * 0.5;
+        }
+
+        board[move.startRow][move.startColumn] = piece;
+        board[move.endRow][move.endColumn] = target;
+
+        if (isEnPassant) {
+            board[capturedPawnRow][move.endColumn] = capturedPiece;
+        }
+
+        if (isCastling) {
+            board[move.startRow][rookEnd] = null;
+            board[move.startRow][rookStart] = rook;
+        }
+
+        return score;
+    }
+
+    FindBestAIMove(moves, depth) {
+
+        let bestMove = moves[0];
+        let bestScore = -Infinity;
+        let alpha = -Infinity;
+        const beta = Infinity;
+
+        const orderedMoves = [...moves];
+
+        orderedMoves.sort((a, b) =>
+            this.GetSearchMoveScore(b) -
+            this.GetSearchMoveScore(a)
+        );
+
+        for (const move of orderedMoves) {
+
+            const undo = this.ApplySearchMove(move);
+
+            const enemyColor = this.aiColor === "white"
+                ? "black"
+                : "white";
+
+            const score = this.Minimax(
+                depth - 1,
+                alpha,
+                beta,
+                enemyColor
+            );
+
+            this.UndoSearchMove(move, undo);
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestMove = move;
+            }
+
+            alpha = Math.max(alpha, bestScore);
+        }
+
+        return bestMove;
+    }
+
+    Minimax(depth, alpha, beta, color) {
+
+        const moves = this.GetLegalMoves(color);
+
+        if (moves.length === 0) {
+
+            if (this.IsKingInCheck(color)) {
+
+                return color === this.aiColor
+                    ? -100000 - depth
+                    : 100000 + depth;
+            }
+
+            return 0;
+        }
+
+        if (depth === 0) {
+            return this.EvaluateBoard();
+        }
+
+        const orderedMoves = [...moves];
+
+        orderedMoves.sort((a, b) =>
+            this.GetSearchMoveScore(b) -
+            this.GetSearchMoveScore(a)
+        );
+
+        const maximizing = color === this.aiColor;
+
+        if (maximizing) {
+
+            let bestScore = -Infinity;
+
+            for (const move of orderedMoves) {
+
+                const undo = this.ApplySearchMove(move);
+
+                const enemyColor = color === "white"
+                    ? "black"
+                    : "white";
+
+                const score = this.Minimax(
+                    depth - 1,
+                    alpha,
+                    beta,
+                    enemyColor
+                );
+
+                this.UndoSearchMove(move, undo);
+
+                bestScore = Math.max(bestScore, score);
+                alpha = Math.max(alpha, bestScore);
+
+                if (beta <= alpha) {
+                    break;
+                }
+            }
+
+            return bestScore;
+
+        } else {
+
+            let bestScore = Infinity;
+
+            for (const move of orderedMoves) {
+
+                const undo = this.ApplySearchMove(move);
+
+                const enemyColor = color === "white"
+                    ? "black"
+                    : "white";
+
+                const score = this.Minimax(
+                    depth - 1,
+                    alpha,
+                    beta,
+                    enemyColor
+                );
+
+                this.UndoSearchMove(move, undo);
+
+                bestScore = Math.min(bestScore, score);
+                beta = Math.min(beta, bestScore);
+
+                if (beta <= alpha) {
+                    break;
+                }
+            }
+
+            return bestScore;
+        }
+    }
+
+    EvaluateBoard() {
+
+        const values = {
+            pawn: 100,
+            knight: 320,
+            bishop: 330,
+            rook: 500,
+            queen: 900,
+            king: 0
+        };
+
+        let score = 0;
+
+        for (let row = 0; row < 8; row++) {
+            for (let column = 0; column < 8; column++) {
+
+                const piece = this.chessBoard.board[row][column];
+
+                if (piece === null) {
+                    continue;
+                }
+
+                const sign = piece.color === this.aiColor ? 1 : -1;
+
+                let pieceScore = values[piece.type];
+
+                const centerDistance =
+                    Math.abs(3.5 - row) +
+                    Math.abs(3.5 - column);
+
+                if (
+                    piece.type === "knight" ||
+                    piece.type === "bishop"
+                ) {
+                    pieceScore += (7 - centerDistance) * 5;
+                }
+
+                if (piece.type === "pawn") {
+
+                    const advancement = piece.color === "white"
+                        ? 6 - row
+                        : row - 1;
+
+                    pieceScore += advancement * 8;
+
+                    if (column >= 2 && column <= 5) {
+                        pieceScore += 5;
+                    }
+                }
+
+                score += pieceScore * sign;
+            }
+        }
+
+        if (this.IsKingInCheck(this.aiColor)) {
+            score -= 45;
+        }
+
+        const enemyColor = this.aiColor === "white"
+            ? "black"
+            : "white";
+
+        if (this.IsKingInCheck(enemyColor)) {
+            score += 45;
+        }
+
+        return score;
+    }
+
+    GetSearchMoveScore(move) {
+
+        const board = this.chessBoard.board;
+
+        const piece = board[move.startRow][move.startColumn];
+        const target = board[move.endRow][move.endColumn];
+
+        const values = {
+            pawn: 100,
+            knight: 320,
+            bishop: 330,
+            rook: 500,
+            queen: 900,
+            king: 20000
+        };
+
+        let score = 0;
+
+        if (target !== null) {
+            score += values[target.type] * 10 - values[piece.type];
+        }
+
+        //Captura al paso.
+
+        if (
+            piece.type === "pawn" &&
+            target === null &&
+            move.startColumn !== move.endColumn &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === move.endRow &&
+            this.enPassantTarget.column === move.endColumn
+        ) {
+            score += values.pawn * 10;
+        }
+
+        //Promoción.
+
+        if (
+            piece.type === "pawn" &&
+            (move.endRow === 0 || move.endRow === 7)
+        ) {
+            score += 800;
+        }
+
+        //Enroque.
+
+        if (
+            piece.type === "king" &&
+            Math.abs(move.endColumn - move.startColumn) === 2
+        ) {
+            score += 50;
+        }
+
+        return score;
+    }
+
+    ApplySearchMove(move) {
+
+        const board = this.chessBoard.board;
+
+        const piece = board[move.startRow][move.startColumn];
+        const target = board[move.endRow][move.endColumn];
+
+        const isEnPassant =
+            piece.type === "pawn" &&
+            move.startColumn !== move.endColumn &&
+            target === null &&
+            this.enPassantTarget !== null &&
+            this.enPassantTarget.row === move.endRow &&
+            this.enPassantTarget.column === move.endColumn;
+
+        let capturedPiece = target;
+        let capturedRow = move.endRow;
+        let capturedColumn = move.endColumn;
+
+        if (isEnPassant) {
+
+            const direction = piece.color === "white" ? -1 : 1;
+
+            capturedRow = move.endRow - direction;
+            capturedPiece = board[capturedRow][capturedColumn];
+        }
+
+        const isCastling =
+            piece.type === "king" &&
+            Math.abs(move.endColumn - move.startColumn) === 2;
+
+        let rook = null;
+        let rookStart = -1;
+        let rookEnd = -1;
+
+        if (isCastling) {
+
+            rookStart = move.endColumn > move.startColumn ? 7 : 0;
+            rookEnd = move.endColumn > move.startColumn ? 5 : 3;
+
+            rook = board[move.startRow][rookStart];
+        }
+
+        const undo = {
+            piece,
+            target,
+            capturedPiece,
+            capturedRow,
+            capturedColumn,
+            isEnPassant,
+            isCastling,
+            rook,
+            rookStart,
+            rookEnd,
+            enPassantTarget: this.enPassantTarget,
+            kingMoved: { ...this.kingMoved },
+            rookMoved: {
+                white: { ...this.rookMoved.white },
+                black: { ...this.rookMoved.black }
+            }
+        };
+
+        board[move.startRow][move.startColumn] = null;
+
+        if (isEnPassant) {
+            board[capturedRow][capturedColumn] = null;
+        }
+
+        let movedPiece = piece;
+
+        if (
+            piece.type === "pawn" &&
+            (move.endRow === 0 || move.endRow === 7)
+        ) {
+            movedPiece = {
+                ...piece,
+                type: "queen"
+            };
+        }
+
+        board[move.endRow][move.endColumn] = movedPiece;
+
+        if (isCastling) {
+
+            board[move.startRow][rookStart] = null;
+            board[move.startRow][rookEnd] = rook;
+        }
+
+        if (piece.type === "king") {
+            this.kingMoved[piece.color] = true;
+        }
+
+        if (piece.type === "rook") {
+
+            if (move.startColumn === 0) {
+                this.rookMoved[piece.color].left = true;
+            }
+
+            if (move.startColumn === 7) {
+                this.rookMoved[piece.color].right = true;
+            }
+        }
+
+        if (capturedPiece !== null) {
+
+            this.UpdateRookRightsAfterCapture(
+                capturedPiece,
+                capturedRow,
+                capturedColumn
+            );
+        }
+
+        if (
+            piece.type === "pawn" &&
+            Math.abs(move.endRow - move.startRow) === 2
+        ) {
+
+            this.enPassantTarget = {
+                row: (move.startRow + move.endRow) / 2,
+                column: move.endColumn
+            };
+
+        } else {
+
+            this.enPassantTarget = null;
+        }
+
+        return undo;
+    }
+
+    UndoSearchMove(move, undo) {
+
+        const board = this.chessBoard.board;
+
+        board[move.startRow][move.startColumn] = undo.piece;
+        board[move.endRow][move.endColumn] = undo.target;
+
+        if (undo.isEnPassant) {
+
+            board[undo.capturedRow][undo.capturedColumn] =
+                undo.capturedPiece;
+        }
+
+        if (undo.isCastling) {
+
+            board[move.startRow][undo.rookEnd] = null;
+            board[move.startRow][undo.rookStart] = undo.rook;
+        }
+
+        this.enPassantTarget = undo.enPassantTarget;
+
+        this.kingMoved = undo.kingMoved;
+        this.rookMoved = undo.rookMoved;
     }
 }

@@ -12,7 +12,8 @@ export class ChessBoard {
         this.board = [];
 
         for (let row = 0; row < this.size; row++) {
-            let currentRow = [];
+
+            const currentRow = [];
 
             for (let column = 0; column < this.size; column++) {
                 currentRow.push(null);
@@ -25,10 +26,12 @@ export class ChessBoard {
     SetInitialPieces(pieceData) {
 
         const createPiece = (type, color) => {
-            let data = pieceData.find(piece => piece.type === type);
 
-            let image = color === "white" ?
-                data.whiteImage : data.blackImage;
+            const data = pieceData.find(piece => piece.type === type);
+
+            const image = color === "white"
+                ? data.whiteImage
+                : data.blackImage;
 
             return new ChessPiece(type, color, image);
         };
@@ -43,10 +46,8 @@ export class ChessBoard {
         this.board[0][7] = createPiece("rook", "black");
 
         for (let column = 0; column < 8; column++) {
-            this.board[1][column] = createPiece("pawn", "black");
-        }
 
-        for (let column = 0; column < 8; column++) {
+            this.board[1][column] = createPiece("pawn", "black");
             this.board[6][column] = createPiece("pawn", "white");
         }
 
@@ -60,15 +61,38 @@ export class ChessBoard {
         this.board[7][7] = createPiece("rook", "white");
     }
 
-    RenderBoard(parent, onSquareClick, selectedSquare, possibleMoves, lastMoveStart, lastMoveEnd) {
+    RenderBoard(
+        parent,
+        onSquareClick,
+        selectedSquare,
+        possibleMoves,
+        lastMoveStart,
+        lastMoveEnd,
+        checkedKing
+    ) {
+
         parent.innerHTML = "";
 
-        for (let row = 0; row < this.size; row++) {
-            for (let column = 0; column < this.size; column++) {
+        const flipped = document.body.classList.contains(
+            "black-perspective"
+        );
 
-                let square = document.createElement("div");
+        for (let displayRow = 0; displayRow < this.size; displayRow++) {
+
+            for (let displayColumn = 0; displayColumn < this.size; displayColumn++) {
+
+                const row = flipped ? 7 - displayRow : displayRow;
+                const column = flipped ? 7 - displayColumn : displayColumn;
+
+                const square = document.createElement("div");
 
                 square.classList.add("square");
+
+                if ((row + column) % 2 === 0) {
+                    square.classList.add("white");
+                } else {
+                    square.classList.add("black");
+                }
 
                 if (
                     lastMoveStart !== null &&
@@ -87,11 +111,11 @@ export class ChessBoard {
                 }
 
                 if (
-                    possibleMoves !== null &&
-                    possibleMoves !== undefined &&
-                    possibleMoves.some(move => move.row === row && move.column === column)
+                    checkedKing !== null &&
+                    checkedKing.row === row &&
+                    checkedKing.column === column
                 ) {
-                    square.classList.add("possible-move");
+                    square.classList.add("in-check");
                 }
 
                 if (
@@ -101,24 +125,34 @@ export class ChessBoard {
                 ) {
                     square.classList.add("selected");
                 }
-                
+
+                const piece = this.board[row][column];
+
+                if (
+                    possibleMoves &&
+                    possibleMoves.some(move =>
+                        move.row === row &&
+                        move.column === column
+                    )
+                ) {
+
+                    if (piece === null) {
+                        square.classList.add("possible-move");
+                    } else {
+                        square.classList.add("possible-capture");
+                    }
+                }
+
                 square.dataset.row = row;
                 square.dataset.column = column;
 
-                square.addEventListener("click", function() {
+                square.addEventListener("click", () => {
                     onSquareClick(row, column);
                 });
 
-                if ((row + column) % 2 === 0) {
-                    square.classList.add("white");
-                } else {
-                    square.classList.add("black");
-                }
-
-                let piece = this.board[row][column];
-
                 if (piece !== null) {
-                    let image = document.createElement("img");
+
+                    const image = document.createElement("img");
 
                     image.src = "./resources/images/" + piece.image;
                     image.alt = piece.color + " " + piece.type;
@@ -126,7 +160,7 @@ export class ChessBoard {
 
                     square.appendChild(image);
                 }
-                
+
                 parent.appendChild(square);
             }
         }
